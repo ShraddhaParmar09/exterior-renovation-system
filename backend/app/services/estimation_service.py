@@ -1,4 +1,3 @@
-
 import math
 
 from sqlalchemy.orm import Session
@@ -247,6 +246,20 @@ def calculate_quantity(
     }
 
 
+def get_default_labour_method(category, unit):
+    """
+    Use quantity-based labour for railing and area-based labour
+    for surface materials by default.
+    """
+
+    category = (category or "").strip().lower()
+
+    if unit == "running ft" or "railing" in category:
+        return "quantity"
+
+    return "area"
+
+
 def calculate_project_estimation(
     db: Session,
     project_id: str,
@@ -298,6 +311,8 @@ def calculate_project_estimation(
     total_material_cost = 0.0
     total_labour_cost = 0.0
 
+    category_totals = {}
+
     for assignment in assignments:
         region = regions_by_id.get(assignment.region_id)
 
@@ -329,8 +344,10 @@ def calculate_project_estimation(
             "assignment_id": assignment.assignment_id,
             "region_id": assignment.region_id,
             "region_type": region.region_type,
+            "building_section": region.region_type,
             "material_id": assignment.material_id,
             "material_name": assignment.material_name_snapshot,
+            "selected_material": assignment.material_name_snapshot,
             "category": category,
             "unit": assignment.unit_snapshot,
             "status": "calculated",
@@ -424,6 +441,30 @@ def calculate_project_estimation(
             else 0
         )
 
+        material_rate = (
+            override.material_rate
+            if override and override.material_rate is not None
+            else assignment.material_rate_snapshot
+        )
+
+        labour_rate = (
+            override.labour_rate
+            if override and override.labour_rate is not None
+            else assignment.labour_rate_snapshot
+        )
+
+        material_rate = float(material_rate or 0)
+        labour_rate = float(labour_rate or 0)
+
+        labour_method = (
+            override.labour_method
+            if override and override.labour_method is not None
+            else get_default_labour_method(
+                category,
+                assignment.unit_snapshot,
+            )
+        )
+
         try:
             quantity = calculate_quantity(
                 category=category,
@@ -456,20 +497,45 @@ def calculate_project_estimation(
             results.append(result)
             continue
 
-        material_rate = float(
-            assignment.material_rate_snapshot or 0
-        )
-
-        labour_rate = float(
-            assignment.labour_rate_snapshot or 0
-        )
-
         material_cost = (
             quantity["billable_quantity"] * material_rate
         )
 
+        if labour_method == "area":
+            if area is None or area <= 0:
+                result.update({
+                    "status": "invalid_settings",
+                    "message": (
+                        "Area-based labour requires a valid "
+                        "surface area measurement."
+                    ),
+                })
+
+                results.append(result)
+                continue
+
+            labour_basis_quantity = float(area)
+            labour_basis_unit = "sq ft"
+            labour_rate_unit = "INR / sq ft"
+
+        elif labour_method == "quantity":
+            labour_basis_quantity = quantity["billable_quantity"]
+            labour_basis_unit = quantity["billable_unit"]
+            labour_rate_unit = (
+                f"INR / {quantity['billable_unit']}"
+            )
+
+        else:
+            result.update({
+                "status": "invalid_settings",
+                "message": "Unsupported labour calculation method.",
+            })
+
+            results.append(result)
+            continue
+
         labour_cost = (
-            quantity["billable_quantity"] * labour_rate
+            labour_basis_quantity * labour_rate
         )
 
         total_cost = material_cost + labour_cost
@@ -477,14 +543,30 @@ def calculate_project_estimation(
         result.update({
             **quantity,
             "surface_area_sq_ft": area,
+            "estimated_area_sq_ft": (
+                None if is_railing else area
+            ),
             "original_surface_area_sq_ft": original_area,
             "measured_railing_length_ft": railing_length,
+            "estimated_length_ft": (
+                railing_length if is_railing else None
+            ),
             "coverage_per_unit": coverage,
             "wastage_percentage": wastage,
             "coats": coats,
-            "material_rate": material_rate,
-            "labour_rate": labour_rate,
+            "material_rate": round(material_rate, 2),
+            "material_rate_unit": (
+                f"INR / {quantity['billable_unit']}"
+            ),
             "material_cost": round(material_cost, 2),
+            "labour_method": labour_method,
+            "labour_rate": round(labour_rate, 2),
+            "labour_rate_unit": labour_rate_unit,
+            "labour_cost_basis_quantity": round(
+                labour_basis_quantity,
+                2,
+            ),
+            "labour_cost_basis_unit": labour_basis_unit,
             "labour_cost": round(labour_cost, 2),
             "total_cost": round(total_cost, 2),
         })
@@ -492,7 +574,41 @@ def calculate_project_estimation(
         total_material_cost += material_cost
         total_labour_cost += labour_cost
 
+        if category not in category_totals:
+            category_totals[category] = {
+                "category": category,
+                "assignment_count": 0,
+                "material_cost": 0.0,
+                "labour_cost": 0.0,
+                "total_cost": 0.0,
+            }
+
+        category_totals[category]["assignment_count"] += 1
+        category_totals[category]["material_cost"] += material_cost
+        category_totals[category]["labour_cost"] += labour_cost
+        category_totals[category]["total_cost"] += total_cost
+
         results.append(result)
+
+    formatted_category_totals = []
+
+    for totals in category_totals.values():
+        formatted_category_totals.append({
+            "category": totals["category"],
+            "assignment_count": totals["assignment_count"],
+            "material_cost": round(
+                totals["material_cost"],
+                2,
+            ),
+            "labour_cost": round(
+                totals["labour_cost"],
+                2,
+            ),
+            "total_cost": round(
+                totals["total_cost"],
+                2,
+            ),
+        })
 
     return {
         "project_id": project_id,
@@ -505,6 +621,7 @@ def calculate_project_estimation(
         ),
         "area_summary": area_summary,
         "results": results,
+        "category_totals": formatted_category_totals,
         "total_material_cost": round(
             total_material_cost,
             2,
@@ -520,6 +637,8 @@ def calculate_project_estimation(
         "currency": "INR",
         "notice": (
             "Quantities and costs are planning estimates based on "
-            "saved measurements and illustrative catalogue rates."
+            "saved measurements and illustrative catalogue rates. "
+            "Labour costs use the selected area-based or "
+            "quantity-based calculation method."
         ),
     }

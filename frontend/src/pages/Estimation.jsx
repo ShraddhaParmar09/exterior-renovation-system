@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+
+import { useCallback, useEffect, useState } from "react";
 import api from "../services/api";
 import "./Estimation.css";
 
@@ -26,6 +27,21 @@ function getErrorMessage(error, fallback) {
   );
 }
 
+function getDefaultLabourMethod(assignment) {
+  const category = (
+    assignment.category_snapshot || ""
+  ).toLowerCase();
+
+  if (
+    assignment.unit_snapshot === "running ft" ||
+    category.includes("railing")
+  ) {
+    return "quantity";
+  }
+
+  return "area";
+}
+
 function getInitialSettings(assignments) {
   const initialSettings = {};
 
@@ -39,6 +55,11 @@ function getInitialSettings(assignments) {
       tile_width_ft: "",
       tile_height_ft: "",
       railing_allowance_ft: 0,
+      material_rate:
+        assignment.material_rate_snapshot ?? 0,
+      labour_rate:
+        assignment.labour_rate_snapshot ?? 0,
+      labour_method: getDefaultLabourMethod(assignment),
     };
   });
 
@@ -55,6 +76,42 @@ function toNumberOrNull(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+function buildPayloadSettings(assignments, settings) {
+  return assignments.map((assignment) => {
+    const regionSettings =
+      settings[assignment.region_id] || {};
+
+    return {
+      region_id: assignment.region_id,
+      coverage_per_unit: toNumberOrNull(
+        regionSettings.coverage_per_unit
+      ),
+      wastage_percentage: toNumberOrNull(
+        regionSettings.wastage_percentage
+      ),
+      coats: toNumberOrNull(regionSettings.coats) ?? 1,
+      tile_width_ft: toNumberOrNull(
+        regionSettings.tile_width_ft
+      ),
+      tile_height_ft: toNumberOrNull(
+        regionSettings.tile_height_ft
+      ),
+      railing_allowance_ft:
+        toNumberOrNull(
+          regionSettings.railing_allowance_ft
+        ) ?? 0,
+      material_rate: toNumberOrNull(
+        regionSettings.material_rate
+      ),
+      labour_rate: toNumberOrNull(
+        regionSettings.labour_rate
+      ),
+      labour_method:
+        regionSettings.labour_method || "area",
+    };
+  });
+}
+
 function Estimation({
   onBack,
   onContinue,
@@ -69,6 +126,7 @@ function Estimation({
 
   const [loading, setLoading] = useState(true);
   const [calculating, setCalculating] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -84,6 +142,7 @@ function Estimation({
       }
 
       setLoading(true);
+      setSettingsReady(false);
       setError("");
 
       try {
@@ -98,17 +157,7 @@ function Estimation({
 
         setAssignments(loadedAssignments);
         setSettings(getInitialSettings(loadedAssignments));
-
-        const estimationResponse = await api.post(
-          `/api/projects/${projectId}/design-versions/${designVersionId}/estimation`,
-          {
-            settings: [],
-          }
-        );
-
-        if (!isActive) return;
-
-        setEstimation(estimationResponse.data);
+        setSettingsReady(true);
       } catch (loadError) {
         if (isActive) {
           setError(
@@ -132,18 +181,8 @@ function Estimation({
     };
   }, [projectId, designVersionId]);
 
-  const handleSettingChange = (regionId, field, value) => {
-    setSettings((previousSettings) => ({
-      ...previousSettings,
-      [regionId]: {
-        ...previousSettings[regionId],
-        [field]: value,
-      },
-    }));
-  };
-
-  const handleCalculate = async () => {
-    if (!projectId || !designVersionId || calculating) {
+  const calculateEstimation = useCallback(async () => {
+    if (!projectId || !designVersionId || assignments.length === 0) {
       return;
     }
 
@@ -151,30 +190,10 @@ function Estimation({
     setError("");
 
     try {
-      const payloadSettings = assignments.map((assignment) => {
-        const regionSettings =
-          settings[assignment.region_id] || {};
-
-        return {
-          region_id: assignment.region_id,
-          coverage_per_unit: toNumberOrNull(
-            regionSettings.coverage_per_unit
-          ),
-          wastage_percentage: toNumberOrNull(
-            regionSettings.wastage_percentage
-          ),
-          coats: toNumberOrNull(regionSettings.coats) ?? 1,
-          tile_width_ft: toNumberOrNull(
-            regionSettings.tile_width_ft
-          ),
-          tile_height_ft: toNumberOrNull(
-            regionSettings.tile_height_ft
-          ),
-          railing_allowance_ft: toNumberOrNull(
-            regionSettings.railing_allowance_ft
-          ) ?? 0,
-        };
-      });
+      const payloadSettings = buildPayloadSettings(
+        assignments,
+        settings
+      );
 
       const response = await api.post(
         `/api/projects/${projectId}/design-versions/${designVersionId}/estimation`,
@@ -194,10 +213,55 @@ function Estimation({
     } finally {
       setCalculating(false);
     }
+  }, [projectId, designVersionId, assignments, settings]);
+
+  // Automatically recalculate after the user pauses editing.
+  useEffect(() => {
+    if (
+      !settingsReady ||
+      loading ||
+      assignments.length === 0
+    ) {
+      return undefined;
+    }
+
+    const timeoutId = setTimeout(() => {
+      calculateEstimation();
+    }, 700);
+
+    return () => clearTimeout(timeoutId);
+  }, [
+    settings,
+    settingsReady,
+    loading,
+    assignments,
+    projectId,
+    designVersionId,
+    calculateEstimation,
+  ]);
+
+  const handleSettingChange = (regionId, field, value) => {
+    setSettings((previousSettings) => ({
+      ...previousSettings,
+      [regionId]: {
+        ...previousSettings[regionId],
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleCalculate = () => {
+    calculateEstimation();
   };
 
   const handleContinue = () => {
-    if (!estimation || calculating) return;
+    if (
+      !estimation ||
+      calculating ||
+      estimation.calculated_assignments === 0
+    ) {
+      return;
+    }
 
     onContinue(estimation);
   };
@@ -223,7 +287,7 @@ function Estimation({
       <main className="screen-container estimation-screen">
         <header className="screen-header">
           <button onClick={onBack}>← Back</button>
-          <p className="eyebrow">STEP 09</p>
+          <p className="eyebrow">STEP 10</p>
           <h1>Renovation Cost Estimation</h1>
         </header>
 
@@ -243,13 +307,14 @@ function Estimation({
       <header className="screen-header estimation-header">
         <button onClick={onBack}>← Back</button>
 
-        <p className="eyebrow">STEP 09</p>
+        <p className="eyebrow">STEP 10</p>
 
         <h1>Renovation Cost Estimation</h1>
 
         <p>
-          Configure material coverage, wastage and quantity settings.
-          Review the calculated material requirements and renovation costs.
+          Configure material quantities, material rates and labour
+          calculation methods. Review the detailed cost breakdown
+          and total renovation estimate.
         </p>
 
         {estimation && (
@@ -272,9 +337,10 @@ function Estimation({
           <section className="estimation-section">
             <div className="estimation-section-heading">
               <div>
-                <h2>Material Quantity Configuration</h2>
+                <h2>Material and Cost Configuration</h2>
                 <p>
-                  Adjust the calculation settings for each assigned material.
+                  Change any value below. The estimate automatically
+                  recalculates after you pause editing.
                 </p>
               </div>
             </div>
@@ -294,6 +360,10 @@ function Estimation({
                   assignment.unit_snapshot === "running ft";
 
                 const result = getResult(assignment.region_id);
+
+                const quantityUnit = isTile
+                  ? "sq ft"
+                  : assignment.unit_snapshot;
 
                 return (
                   <article
@@ -451,19 +521,83 @@ function Estimation({
                           />
                         </div>
                       )}
+
+                      <div className="estimation-field">
+                        <label>
+                          Material Rate (INR / {quantityUnit})
+                        </label>
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={regionSettings.material_rate}
+                          onChange={(event) =>
+                            handleSettingChange(
+                              assignment.region_id,
+                              "material_rate",
+                              event.target.value
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div className="estimation-field">
+                        <label>Labour Calculation Method</label>
+
+                        <select
+                          value={regionSettings.labour_method}
+                          onChange={(event) =>
+                            handleSettingChange(
+                              assignment.region_id,
+                              "labour_method",
+                              event.target.value
+                            )
+                          }
+                        >
+                          <option value="area">Area-based</option>
+                          <option value="quantity">Quantity-based</option>
+                        </select>
+                      </div>
+
+                      <div className="estimation-field">
+                        <label>
+                          Labour Rate (
+                          {regionSettings.labour_method === "area"
+                            ? "INR / sq ft"
+                            : `INR / ${quantityUnit}`}
+                          )
+                        </label>
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={regionSettings.labour_rate}
+                          onChange={(event) =>
+                            handleSettingChange(
+                              assignment.region_id,
+                              "labour_rate",
+                              event.target.value
+                            )
+                          }
+                        />
+                      </div>
                     </div>
 
                     {isTile && (
                       <p className="estimation-field-note">
-                        Tile quantity is calculated in pieces. Cost is
-                        calculated using the equivalent square-foot area.
+                        Tile quantity is calculated in pieces.
+                        Material cost uses the equivalent square-foot
+                        area. Quantity-based labour also uses that
+                        billable area.
                       </p>
                     )}
 
                     {isRailing && (
                       <p className="estimation-field-note">
-                        The additional allowance is added to measured railing
-                        length before wastage is calculated.
+                        The additional allowance is added to measured
+                        railing length before wastage is calculated.
                       </p>
                     )}
 
@@ -485,9 +619,15 @@ function Estimation({
               >
                 {calculating
                   ? "Calculating..."
-                  : "Calculate Material Quantities"}
+                  : "Calculate Estimate Now"}
               </button>
             </div>
+
+            {calculating && (
+              <p className="estimation-field-note">
+                Updating material quantities and renovation costs...
+              </p>
+            )}
 
             {error && (
               <p className="estimation-error-message" role="alert">
@@ -531,6 +671,130 @@ function Estimation({
                       sq ft
                     </strong>
                   </div>
+                </div>
+              </section>
+
+              <section className="estimation-section">
+                <h2>Category-wise Cost Summary</h2>
+
+                {estimation.category_totals?.length > 0 ? (
+                  <div className="estimation-table-wrapper">
+                    <table className="estimation-cost-table">
+                      <thead>
+                        <tr>
+                          <th>Material Category</th>
+                          <th>Assignments</th>
+                          <th>Material Cost</th>
+                          <th>Labour Cost</th>
+                          <th>Total Cost</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {estimation.category_totals.map((item) => (
+                          <tr key={item.category}>
+                            <td>{item.category}</td>
+                            <td>{item.assignment_count}</td>
+                            <td>{formatCurrency(item.material_cost)}</td>
+                            <td>{formatCurrency(item.labour_cost)}</td>
+                            <td>{formatCurrency(item.total_cost)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>
+                    Category totals will appear when at least one
+                    assignment has been calculated successfully.
+                  </p>
+                )}
+              </section>
+
+              <section className="estimation-section">
+                <h2>Detailed Cost Breakdown</h2>
+
+                <div className="estimation-table-wrapper">
+                  <table className="estimation-cost-table">
+                    <thead>
+                      <tr>
+                        <th>Building Section</th>
+                        <th>Selected Material</th>
+                        <th>Estimated Area / Length</th>
+                        <th>Required Quantity</th>
+                        <th>Material Rate</th>
+                        <th>Material Cost</th>
+                        <th>Labour Method</th>
+                        <th>Labour Rate</th>
+                        <th>Labour Cost</th>
+                        <th>Total</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {estimation.results.map((result) => (
+                        <tr key={result.assignment_id}>
+                          <td>
+                            {result.building_section}
+                            <br />
+                            <small>{result.region_id}</small>
+                          </td>
+
+                          <td>{result.selected_material}</td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? result.estimated_area_sq_ft !== null
+                                ? `${formatNumber(result.estimated_area_sq_ft)} sq ft`
+                                : `${formatNumber(result.estimated_length_ft)} ft`
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? `${formatNumber(result.final_quantity)} ${result.unit}`
+                              : result.status.replaceAll("_", " ")}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? `${formatCurrency(result.material_rate)} / ${result.billable_unit}`
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? formatCurrency(result.material_cost)
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? result.labour_method
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? `${formatCurrency(result.labour_rate)} / ${result.labour_cost_basis_unit}`
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? formatCurrency(result.labour_cost)
+                              : "—"}
+                          </td>
+
+                          <td>
+                            {result.status === "calculated"
+                              ? formatCurrency(result.total_cost)
+                              : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </section>
 
@@ -602,7 +866,14 @@ function Estimation({
                           </div>
 
                           <p className="estimation-method">
-                            Calculation: {result.calculation_method}
+                            Quantity calculation: {result.calculation_method}
+                          </p>
+
+                          <p className="estimation-method">
+                            Labour calculation:{" "}
+                            {result.labour_method === "area"
+                              ? `${formatNumber(result.labour_cost_basis_quantity)} sq ft × ${formatCurrency(result.labour_rate)}`
+                              : `${formatNumber(result.labour_cost_basis_quantity)} ${result.labour_cost_basis_unit} × ${formatCurrency(result.labour_rate)}`}
                           </p>
 
                           <div className="estimation-cost-grid">
@@ -640,7 +911,7 @@ function Estimation({
               </section>
 
               <section className="estimation-section">
-                <h2>Renovation Cost Summary</h2>
+                <h2>Final Renovation Cost</h2>
 
                 <div className="estimation-total-grid">
                   <div className="estimation-total-card">
@@ -677,7 +948,11 @@ function Estimation({
       <footer className="estimation-footer">
         <button
           onClick={handleContinue}
-          disabled={!estimation || calculating}
+          disabled={
+            !estimation ||
+            calculating ||
+            estimation.calculated_assignments === 0
+          }
         >
           Continue to Final Report →
         </button>

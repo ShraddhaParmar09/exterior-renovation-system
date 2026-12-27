@@ -111,7 +111,7 @@ function FinalReport({
       </section>
 
       <section className="report-section">
-        <h2>Material Quantity Breakdown</h2>
+        <h2>Material Quantity and Cost Breakdown</h2>
 
         {estimationResult.results?.map((item) => {
           const isRailing = item.unit === "running ft";
@@ -133,6 +133,8 @@ function FinalReport({
 
               {item.status === "calculated" ? (
                 <>
+                  <h4>Measurement and Quantity</h4>
+
                   <div className="report-summary-grid">
                     {isRailing ? (
                       <div>
@@ -182,11 +184,90 @@ function FinalReport({
                     </div>
                   </div>
 
+                  <h4>Calculation Assumptions</h4>
+
                   <div className="report-summary-grid">
+                    <div>
+                      <span>Material Coverage</span>
+                      <strong>
+                        {item.coverage_per_unit != null
+                          ? `${formatNumber(item.coverage_per_unit)} sq ft / unit`
+                          : "Not applicable"}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Wastage Percentage</span>
+                      <strong>
+                        {formatNumber(item.wastage_percentage)}%
+                      </strong>
+                    </div>
+
+                    {item.coats != null && (
+                      <div>
+                        <span>Number of Coats</span>
+                        <strong>{item.coats}</strong>
+                      </div>
+                    )}
+
+                    {item.tile_width_ft != null && (
+                      <div>
+                        <span>Tile Width</span>
+                        <strong>{formatNumber(item.tile_width_ft)} ft</strong>
+                      </div>
+                    )}
+
+                    {item.tile_height_ft != null && (
+                      <div>
+                        <span>Tile Height</span>
+                        <strong>{formatNumber(item.tile_height_ft)} ft</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <h4>Cost Calculation</h4>
+
+                  <div className="report-summary-grid">
+                    <div>
+                      <span>Material Rate</span>
+                      <strong>
+                        {formatCurrency(item.material_rate)}
+                        {" / "}
+                        {item.material_rate_unit?.replace("INR / ", "") || item.billable_unit}
+                      </strong>
+                    </div>
+
                     <div>
                       <span>Material Cost</span>
                       <strong>
                         {formatCurrency(item.material_cost)}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Labour Calculation Method</span>
+                      <strong>
+                        {item.labour_method === "area"
+                          ? "Area-based"
+                          : "Quantity-based"}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Labour Rate</span>
+                      <strong>
+                        {formatCurrency(item.labour_rate)}
+                        {" / "}
+                        {item.labour_rate_unit?.replace("INR / ", "")}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Labour Cost Basis</span>
+                      <strong>
+                        {formatNumber(item.labour_cost_basis_quantity)}
+                        {" "}
+                        {item.labour_cost_basis_unit}
                       </strong>
                     </div>
 
@@ -204,6 +285,10 @@ function FinalReport({
                       </strong>
                     </div>
                   </div>
+
+                  <p>
+                    Quantity calculation: {item.calculation_method}
+                  </p>
                 </>
               ) : (
                 <p>{item.message || "Calculation unavailable."}</p>
@@ -212,6 +297,38 @@ function FinalReport({
           );
         })}
       </section>
+
+      {estimationResult.category_totals?.length > 0 && (
+        <section className="report-section">
+          <h2>Category-wise Cost Summary</h2>
+
+          <div className="report-table-wrapper">
+            <table className="report-cost-table">
+              <thead>
+                <tr>
+                  <th>Material Category</th>
+                  <th>Assignments</th>
+                  <th>Material Cost</th>
+                  <th>Labour Cost</th>
+                  <th>Total Cost</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {estimationResult.category_totals.map((category) => (
+                  <tr key={category.category}>
+                    <td>{category.category}</td>
+                    <td>{category.assignment_count}</td>
+                    <td>{formatCurrency(category.material_cost)}</td>
+                    <td>{formatCurrency(category.labour_cost)}</td>
+                    <td>{formatCurrency(category.total_cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="report-section">
         <h2>Final Cost Breakdown</h2>
