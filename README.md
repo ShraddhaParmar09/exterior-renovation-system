@@ -1,4 +1,5 @@
 # 🏡 Exterior Renovation Studio
+
 ### AI-Based Exterior House Renovation & Cost Estimation System
 
 <p align="center">
@@ -38,6 +39,7 @@ The application connects image processing, interactive region editing, material 
 ## 🧭 Table of Contents
 
 - [✨ About the Project](#-about-the-project)
+- [📸 Application Showcase](#-application-showcase)
 - [🚀 Key Features](#-key-features)
 - [🖥️ Application Workflow](#️-application-workflow)
 - [🏗️ System Architecture](#️-system-architecture)
@@ -50,6 +52,72 @@ The application connects image processing, interactive region editing, material 
 - [⚠️ Assumptions and Limitations](#️-assumptions-and-limitations)
 - [🔮 Future Improvements](#-future-improvements)
 - [👩‍💻 Developer](#-developer)
+
+---
+
+## 📸 Application Showcase
+
+Explore the application's major screens and renovation workflow.
+
+### 🏠 Project Dashboard
+
+<p align="center">
+  <img src="documentation/screenshots/dashboard.png" width="90%" alt="Exterior Renovation Studio dashboard" />
+</p>
+
+### 📁 Saved Projects
+
+<p align="center">
+  <img src="documentation/screenshots/saved-projects.png" width="90%" alt="Saved renovation projects" />
+</p>
+
+### 📤 Image Upload
+
+<p align="center">
+  <img src="documentation/screenshots/upload-image.png" width="90%" alt="House photograph upload and validation" />
+</p>
+
+### ✏️ Building Region Identification
+
+<p align="center">
+  <img src="documentation/screenshots/region-identification.png" width="90%" alt="Interactive building region identification" />
+</p>
+
+### 📐 Measurements
+
+<p align="center">
+  <img src="documentation/screenshots/measurements.png" width="90%" alt="Building region measurements" />
+</p>
+
+### 🎨 Material Selection
+
+<p align="center">
+  <img src="documentation/screenshots/material-selection.png" width="90%" alt="Exterior material selection" />
+</p>
+
+### 🏡 Renovation Preview
+
+<p align="center">
+  <img src="documentation/screenshots/renovation-preview.png" width="90%" alt="Original and redesigned house preview" />
+</p>
+
+### 🧮 Cost Estimation
+
+<p align="center">
+  <img src="documentation/screenshots/cost-estimation.png" width="90%" alt="Renovation quantity and cost estimation" />
+</p>
+
+### 📑 Final Report
+
+<p align="center">
+  <img src="documentation/screenshots/final-report.png" width="90%" alt="Final renovation report screen" />
+</p>
+
+### 📄 Generated PDF Report
+
+<p align="center">
+  <img src="documentation/screenshots/pdf-report.png" width="90%" alt="Generated renovation PDF report" />
+</p>
 
 ---
 
@@ -147,8 +215,6 @@ Projects are not limited to a single browser session.
 
 Generate a detailed renovation report directly from the application.
 
-The report contains:
-
 | Page | Content |
 |---|---|
 | 01 | Project Overview |
@@ -193,6 +259,7 @@ The application follows a modular frontend-backend architecture.
 ```mermaid
 flowchart TB
     U[User]
+
     subgraph Frontend["Frontend - React + Vite"]
         A[Dashboard]
         B[Image Upload]
@@ -218,6 +285,7 @@ flowchart TB
 
     U --> A
     A --> B --> C --> D --> E --> F --> G
+
     A --> API
     B --> API
     C --> API
@@ -278,29 +346,9 @@ exterior-renovation-system/
 ├── backend/
 │   ├── app/
 │   │   ├── models/
-│   │   │   ├── project.py
-│   │   │   ├── material.py
-│   │   │   ├── design.py
-│   │   │   └── estimate.py
-│   │   │
 │   │   ├── routes/
-│   │   │   ├── projects.py
-│   │   │   ├── regions.py
-│   │   │   ├── materials.py
-│   │   │   ├── designs.py
-│   │   │   ├── previews.py
-│   │   │   ├── estimations.py
-│   │   │   └── reports.py
-│   │   │
 │   │   ├── schemas/
 │   │   ├── services/
-│   │   │   ├── design_service.py
-│   │   │   ├── estimation_service.py
-│   │   │   ├── material_service.py
-│   │   │   ├── preview_service.py
-│   │   │   ├── region_service.py
-│   │   │   └── report_service.py
-│   │   │
 │   │   ├── database.py
 │   │   ├── main.py
 │   │   └── migrations.py
@@ -322,6 +370,18 @@ exterior-renovation-system/
 │   └── package.json
 │
 ├── documentation/
+│   └── screenshots/
+│       ├── dashboard.png
+│       ├── saved-projects.png
+│       ├── upload-image.png
+│       ├── region-identification.png
+│       ├── measurements.png
+│       ├── material-selection.png
+│       ├── renovation-preview.png
+│       ├── cost-estimation.png
+│       ├── final-report.png
+│       └── pdf-report.png
+│
 ├── sample_data/
 ├── .gitignore
 └── README.md
@@ -381,7 +441,7 @@ uvicorn app.main:app --reload
 
 Backend:
 
-http://127.0.0.1:8000
+`http://127.0.0.1:8000`
 
 ### 3. Frontend Setup
 
@@ -405,13 +465,13 @@ npm run dev
 
 Frontend:
 
-http://localhost:5173
+`http://localhost:5173`
 
 ### 4. API Documentation
 
 FastAPI automatically provides interactive API documentation.
 
-http://127.0.0.1:8000/docs
+`http://127.0.0.1:8000/docs`
 
 ---
 
@@ -506,6 +566,7 @@ Potential directions for extending the platform:
 - User authentication and multi-user project management.
 - Interactive 3D exterior visualization.
 - Cloud storage and deployment.
+- Short animated product walkthrough demonstrating the complete renovation workflow.
 
 ---
 
