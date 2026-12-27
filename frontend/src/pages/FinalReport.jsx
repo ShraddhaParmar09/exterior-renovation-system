@@ -1,4 +1,6 @@
 
+import { useState } from "react";
+import api from "../services/api";
 import "./FinalReport.css";
 
 function formatCurrency(value) {
@@ -20,8 +22,78 @@ function formatNumber(value) {
 function FinalReport({
   onBack,
   onDashboard,
+  uploadedProject,
   estimationResult,
 }) {
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+
+  async function handleDownloadReport() {
+    const projectId =
+      uploadedProject?.project_id || estimationResult?.project_id;
+
+    if (!projectId) {
+      setDownloadError("Project ID is unavailable. Please reopen the project.");
+      return;
+    }
+
+    try {
+      setIsDownloading(true);
+      setDownloadError("");
+
+      const response = await api.get(
+        `/api/projects/${projectId}/report`,
+        {
+          responseType: "blob",
+        }
+      );
+
+      const pdfBlob = new Blob([response.data], {
+        type: "application/pdf",
+      });
+
+      const downloadUrl = window.URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
+
+      const projectName =
+        uploadedProject?.project_name || "exterior-renovation";
+
+      const safeProjectName = projectName
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      link.href = downloadUrl;
+      link.download = `${safeProjectName || "exterior-renovation"}_report.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (error) {
+      console.error("PDF download failed:", error);
+
+      let message = "Unable to download the PDF report. Please try again.";
+
+      if (error.response?.data instanceof Blob) {
+        try {
+          const errorData = await error.response.data.text();
+          const parsedError = JSON.parse(errorData);
+          message = parsedError.detail || message;
+        } catch {
+          // Keep the default error message.
+        }
+      } else if (error.response?.data?.detail) {
+        message = error.response.data.detail;
+      }
+
+      setDownloadError(message);
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
   if (!estimationResult) {
     return (
       <main className="screen-container">
@@ -128,7 +200,7 @@ function FinalReport({
               </p>
 
               <p>
-                Status: {item.status.replaceAll("_", " ")}
+                Status: {item.status?.replaceAll("_", " ")}
               </p>
 
               {item.status === "calculated" ? (
@@ -233,7 +305,8 @@ function FinalReport({
                       <strong>
                         {formatCurrency(item.material_rate)}
                         {" / "}
-                        {item.material_rate_unit?.replace("INR / ", "") || item.billable_unit}
+                        {item.material_rate_unit?.replace("INR / ", "") ||
+                          item.billable_unit}
                       </strong>
                     </div>
 
@@ -361,13 +434,27 @@ function FinalReport({
         </p>
       </section>
 
-      <button disabled>
-        Download PDF Report
-      </button>
+      <section className="report-download-section">
+        {downloadError && (
+          <p className="report-download-error" role="alert">
+            {downloadError}
+          </p>
+        )}
 
-      <button onClick={onDashboard}>
-        Return to Dashboard
-      </button>
+        <button
+          className="report-download-button"
+          onClick={handleDownloadReport}
+          disabled={isDownloading}
+        >
+          {isDownloading
+            ? "Generating PDF..."
+            : "Download PDF Report"}
+        </button>
+
+        <button onClick={onDashboard}>
+          Return to Dashboard
+        </button>
+      </section>
     </main>
   );
 }

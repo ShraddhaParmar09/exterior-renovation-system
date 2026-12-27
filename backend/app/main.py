@@ -10,12 +10,15 @@ from app.models.project import Project, Region
 from app.models.material import Material
 from app.models.design import DesignVersion, MaterialAssignment
 from app.models.estimate import Estimate
+
 from app.routes.projects import router as projects_router
 from app.routes.regions import router as regions_router
 from app.routes.materials import router as materials_router
 from app.routes.designs import router as designs_router
 from app.routes.previews import router as previews_router
 from app.routes.estimations import router as estimations_router
+from app.routes.reports import router as reports_router
+
 from app.services.material_service import seed_material_catalogue
 from app.migrations import migrate_projects_table
 
@@ -32,10 +35,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 MASK_DIR = BACKEND_DIR / "masks"
 UPLOAD_DIR = BACKEND_DIR / "uploads"
 GENERATED_DIR = BACKEND_DIR / "generated"
+REPORT_DIR = BACKEND_DIR / "reports"
 
 MASK_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 app = FastAPI(
@@ -48,6 +53,7 @@ app = FastAPI(
 @app.on_event("startup")
 def startup_event():
     db = SessionLocal()
+
     try:
         seed_material_catalogue(db)
     finally:
@@ -69,6 +75,7 @@ app.include_router(materials_router)
 app.include_router(designs_router)
 app.include_router(previews_router)
 app.include_router(estimations_router)
+app.include_router(reports_router)
 
 
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")

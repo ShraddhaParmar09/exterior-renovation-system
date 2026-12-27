@@ -1,3 +1,4 @@
+
 .report-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -69,9 +70,47 @@
   line-height: 1.6;
 }
 
+.report-download-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.report-download-button {
+  background: #172554;
+  color: #ffffff;
+  border: 1px solid #172554;
+  border-radius: 8px;
+  padding: 12px 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-download-button:hover:not(:disabled) {
+  background: #263d76;
+}
+
+.report-download-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.report-download-error {
+  flex-basis: 100%;
+  color: #b91c1c;
+  font-size: 14px;
+}
+
 @media (max-width: 600px) {
   .report-summary-grid,
   .report-cost-summary {
     grid-template-columns: 1fr;
+  }
+
+  .report-download-section {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
