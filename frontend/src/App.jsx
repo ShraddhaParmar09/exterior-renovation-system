@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import api from "./services/api";
 
@@ -15,6 +14,7 @@ function App() {
   const [activeScreen, setActiveScreen] = useState("dashboard");
   const [uploadedProject, setUploadedProject] = useState(null);
   const [selectedDesignVersionId, setSelectedDesignVersionId] = useState("");
+  const [estimationResult, setEstimationResult] = useState(null);
 
   useEffect(() => {
     api.get("/")
@@ -33,6 +33,17 @@ function App() {
   const handleMaterialContinue = (designVersionId) => {
     setSelectedDesignVersionId(designVersionId);
     goToScreen("preview");
+  };
+
+  const handleEstimationContinue = (result) => {
+    setEstimationResult(result);
+    goToScreen("report");
+  };
+
+  const resetProject = () => {
+    setUploadedProject(null);
+    setSelectedDesignVersionId("");
+    setEstimationResult(null);
   };
 
   switch (activeScreen) {
@@ -77,7 +88,9 @@ function App() {
       return (
         <Estimation
           onBack={() => goToScreen("preview")}
-          onContinue={() => goToScreen("report")}
+          onContinue={handleEstimationContinue}
+          uploadedProject={uploadedProject}
+          designVersionId={selectedDesignVersionId}
         />
       );
 
@@ -86,10 +99,11 @@ function App() {
         <FinalReport
           onBack={() => goToScreen("estimation")}
           onDashboard={() => {
-            setUploadedProject(null);
-            setSelectedDesignVersionId("");
+            resetProject();
             goToScreen("dashboard");
           }}
+          uploadedProject={uploadedProject}
+          estimationResult={estimationResult}
         />
       );
 
@@ -97,8 +111,7 @@ function App() {
       return (
         <Dashboard
           onCreateProject={() => {
-            setUploadedProject(null);
-            setSelectedDesignVersionId("");
+            resetProject();
             goToScreen("upload");
           }}
           backendMessage={message}

@@ -1,3 +1,4 @@
+
 import math
 import re
 import shutil
@@ -8,6 +9,7 @@ from PIL import Image, ImageDraw
 from sqlalchemy.orm import Session
 
 from app.models.project import Project, Region
+from app.models.design import MaterialAssignment
 from app.schemas.region import RegionsSaveRequest
 
 
@@ -198,7 +200,20 @@ def save_project_regions(
                     )
                 )
 
-        # Remove database records for regions no longer submitted.
+        # Remove material assignments and database records for
+        # regions that are no longer included in the submitted design.
+        deleted_region_ids = [
+            region.region_id
+            for region in existing_regions
+            if region.region_id not in submitted_region_ids
+        ]
+
+        for region_id in deleted_region_ids:
+            db.query(MaterialAssignment).filter(
+                MaterialAssignment.project_id == project_id,
+                MaterialAssignment.region_id == region_id,
+            ).delete(synchronize_session=False)
+
         for region in existing_regions:
             if region.region_id not in submitted_region_ids:
                 db.delete(region)
@@ -211,14 +226,11 @@ def save_project_regions(
             staged_mask.replace(final_mask_path)
 
         # Remove masks belonging to deleted regions.
-        for region in existing_regions:
-            if region.region_id not in submitted_region_ids:
-                old_mask_path = (
-                    project_mask_dir / f"{region.region_id}.png"
-                )
+        for region_id in deleted_region_ids:
+            old_mask_path = project_mask_dir / f"{region_id}.png"
 
-                if old_mask_path.is_file():
-                    old_mask_path.unlink()
+            if old_mask_path.is_file():
+                old_mask_path.unlink()
 
         return db.query(Region).filter(
             Region.project_id == project_id

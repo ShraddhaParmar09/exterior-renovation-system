@@ -92,7 +92,6 @@ function calculateRegionArea(region, measurement) {
       return 0;
     }
 
-    // Assumes all four vertical faces are exposed.
     return 2 * (width + depth) * height;
   }
 
@@ -123,7 +122,6 @@ function RegionIdentification({
   const [measurementError, setMeasurementError] = useState("");
   const [measurementSuccess, setMeasurementSuccess] = useState("");
 
-  // Load uploaded house photograph.
   useEffect(() => {
     const imageUrl = uploadedProject?.image?.image_url;
 
@@ -167,7 +165,8 @@ function RegionIdentification({
     };
   }, [uploadedProject]);
 
-  // Load previously saved regions and measurements.
+  // Restore saved regions and measurements, but never restore
+  // an old reference region or known reference width.
   useEffect(() => {
     if (!uploadedProject?.project_id || !imageBounds) {
       return;
@@ -233,14 +232,9 @@ function RegionIdentification({
           )
         );
 
-        const savedReference = savedRegions.find(
-          (region) => region.estimated_dimensions?.reference
-        )?.estimated_dimensions?.reference;
-
-        if (savedReference) {
-          setReferenceRegionId(savedReference.region_id || "");
-          setReferenceWidth(savedReference.known_width || "");
-        }
+        // Start with a blank reference selection every time.
+        setReferenceRegionId("");
+        setReferenceWidth("");
 
         setIsConfirmed(
           restoredRegions.length > 0 &&
@@ -278,9 +272,14 @@ function RegionIdentification({
     setMeasurementSuccess("");
   };
 
-  // Calculate approximate real-world scale from the selected reference region.
+  // Calculate scale only from a reference explicitly entered
+  // during the current editing session.
   const getScale = () => {
-    if (!referenceRegionId || !referenceWidth || !imageBounds) {
+    if (
+      !referenceRegionId ||
+      referenceWidth.trim() === "" ||
+      !imageBounds
+    ) {
       return null;
     }
 
@@ -309,7 +308,7 @@ function RegionIdentification({
   const handleApplyReferenceScale = () => {
     if (!scale) {
       setMeasurementError(
-        "Select a reference region and enter a valid real-world width."
+        "Select a reference region and enter its actual real-world width before applying the reference scale."
       );
       return;
     }
@@ -350,7 +349,6 @@ function RegionIdentification({
     );
   };
 
-  // Handle polygon drawing.
   const handleCanvasClick = (event) => {
     if (isConfirmed) return;
     if (!imageBounds) return;
@@ -459,7 +457,6 @@ function RegionIdentification({
     setMeasurementSuccess("");
   };
 
-  // Validate all measurements before saving.
   const validateMeasurements = () => {
     for (const region of completedPolygons) {
       const measurement = getMeasurement(region.id);
@@ -509,7 +506,6 @@ function RegionIdentification({
     return true;
   };
 
-  // Confirm an individual region measurement.
   const confirmMeasurement = (regionId) => {
     const measurement = getMeasurement(regionId);
     const width = Number(measurement.width);
@@ -581,7 +577,6 @@ function RegionIdentification({
     setMeasurementSuccess(`${regionId} measurement confirmed.`);
   };
 
-  // Calculate totals for building surfaces.
   const calculateSummary = () => {
     let grossWallArea = 0;
     let openingArea = 0;
@@ -643,7 +638,6 @@ function RegionIdentification({
     };
   };
 
-  // Save regions and measurements.
   const handleContinue = async () => {
     if (!isConfirmed || isSaving) return;
 
@@ -753,6 +747,9 @@ function RegionIdentification({
   };
 
   const summary = calculateSummary();
+
+  const openingAreaExceedsGross =
+    summary.openingArea > summary.grossWallArea;
 
   return (
     <main className="screen-container">
@@ -1092,15 +1089,14 @@ function RegionIdentification({
             }}
           >
             <div>
-              <label htmlFor="reference-region">
-                Reference region
-              </label>
+              <label htmlFor="reference-region">Reference region</label>
               <select
                 id="reference-region"
                 value={referenceRegionId}
                 onChange={(event) => {
                   setReferenceRegionId(event.target.value);
                   setMeasurementSuccess("");
+                  setMeasurementError("");
                 }}
                 style={{ display: "block", width: "100%", padding: "9px" }}
               >
@@ -1126,6 +1122,7 @@ function RegionIdentification({
                 onChange={(event) => {
                   setReferenceWidth(event.target.value);
                   setMeasurementSuccess("");
+                  setMeasurementError("");
                 }}
                 placeholder="Example: 3"
                 style={{ display: "block", width: "100%", padding: "9px" }}
@@ -1133,7 +1130,7 @@ function RegionIdentification({
             </div>
           </div>
 
-          {scale && (
+          {scale !== null && (
             <p style={{ marginTop: "12px" }}>
               Reference scale:{" "}
               <strong>{scale.toFixed(4)} ft per canvas pixel</strong>
@@ -1198,9 +1195,7 @@ function RegionIdentification({
                   }}
                 >
                   <div>
-                    <label htmlFor={`${region.id}-width`}>
-                      Width (ft)
-                    </label>
+                    <label htmlFor={`${region.id}-width`}>Width (ft)</label>
                     <input
                       id={`${region.id}-width`}
                       type="number"
@@ -1219,9 +1214,7 @@ function RegionIdentification({
                   </div>
 
                   <div>
-                    <label htmlFor={`${region.id}-height`}>
-                      Height (ft)
-                    </label>
+                    <label htmlFor={`${region.id}-height`}>Height (ft)</label>
                     <input
                       id={`${region.id}-height`}
                       type="number"
@@ -1390,6 +1383,25 @@ function RegionIdentification({
           })}
 
           <h3 style={{ marginTop: "28px" }}>Measurement Summary</h3>
+
+          {openingAreaExceedsGross && (
+            <p
+              role="alert"
+              style={{
+                marginTop: "12px",
+                padding: "12px",
+                border: "1px solid #dc2626",
+                borderRadius: "8px",
+                color: "#b91c1c",
+                background: "#fef2f2",
+              }}
+            >
+              Warning: Your total window and door area exceeds your gross wall
+              area. Please review the region widths and heights before
+              continuing. The net paintable wall area will be zero until this
+              is corrected.
+            </p>
+          )}
 
           <div
             style={{

@@ -1,0 +1,77 @@
+.report-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.report-summary-grid > div,
+.report-cost-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.report-summary-grid span,
+.report-cost-summary span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.report-summary-grid strong,
+.report-cost-summary strong {
+  color: #172033;
+  font-size: 17px;
+}
+
+.report-material-card {
+  margin: 18px 0;
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.report-material-card h3 {
+  margin-bottom: 8px;
+}
+
+.report-material-card > p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.report-cost-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.report-cost-summary .report-grand-total {
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+}
+
+.report-grand-total strong {
+  color: #6d28d9;
+  font-size: 22px;
+}
+
+.report-notice {
+  margin: 18px 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  .report-summary-grid,
+  .report-cost-summary {
+    grid-template-columns: 1fr;
+  }
+}
