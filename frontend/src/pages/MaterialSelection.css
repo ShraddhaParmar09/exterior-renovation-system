@@ -45,8 +45,13 @@
   line-height: 1.7;
 }
 
-.material-section {
+.material-section,
+.material-assignment-section {
   padding: 35px 0;
+}
+
+.material-assignment-section {
+  border-bottom: 1px solid #e5e9f0;
 }
 
 .material-section-heading {
@@ -79,6 +84,182 @@
   font-size: 13px;
   font-weight: 700;
 }
+
+/* Region and design configuration */
+
+.material-configuration-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.material-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.material-config-field label,
+.material-version-form label {
+  color: #34445d;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.material-config-field select,
+.material-version-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dce2ec;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #34445d;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.material-config-field select:focus,
+.material-version-form input:focus {
+  outline: 2px solid rgba(49, 91, 214, 0.2);
+  border-color: #315bd6;
+}
+
+.material-version-actions {
+  margin-top: 20px;
+}
+
+.material-new-version-button,
+.material-version-form button {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 7px;
+  background: #315bd6;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.material-new-version-button:hover,
+.material-version-form button:hover:not(:disabled) {
+  background: #2449b5;
+}
+
+.material-version-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+  align-items: end;
+  gap: 12px;
+  max-width: 700px;
+}
+
+.material-version-form label {
+  grid-column: 1 / -1;
+  margin-bottom: -5px;
+}
+
+.material-version-form button:disabled {
+  background: #aab5cc;
+  cursor: not-allowed;
+}
+
+.material-version-form .material-cancel-button {
+  border: 1px solid #dce2ec;
+  background: #ffffff;
+  color: #526078;
+}
+
+.material-version-form .material-cancel-button:hover {
+  background: #eef2fa;
+}
+
+.material-selection-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-top: 20px;
+  padding: 15px;
+  border: 1px solid #e5e9f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.material-selection-summary p {
+  margin: 0;
+  color: #687386;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.material-selection-summary strong {
+  color: #34445d;
+}
+
+/* Saved assignment */
+
+.material-current-assignment {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+  border: 1px solid #dce5f5;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+.material-current-assignment h3 {
+  margin: 8px 0;
+  color: #202938;
+  font-size: 19px;
+}
+
+.material-current-assignment > div > p,
+.material-current-assignment > p {
+  margin: 0;
+  color: #778195;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.material-assigned-label {
+  color: #315bd6;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+
+.material-assignment-snapshot {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  padding-top: 18px;
+  border-top: 1px solid #edf0f4;
+}
+
+.material-assignment-snapshot div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.material-assignment-snapshot span {
+  color: #8992a1;
+  font-size: 11px;
+}
+
+.material-assignment-snapshot strong {
+  color: #202938;
+  font-size: 15px;
+}
+
+.material-assignment-snapshot small {
+  color: #8992a1;
+  font-size: 11px;
+}
+
+/* Category filters */
 
 .material-category-list {
   display: flex;
@@ -121,6 +302,8 @@
   line-height: 1.6;
 }
 
+/* Material catalogue cards */
+
 .material-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -133,14 +316,16 @@
   border-radius: 10px;
   background: #ffffff;
   box-shadow: 0 3px 12px rgba(27, 39, 60, 0.04);
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .material-card:hover {
   transform: translateY(-3px);
   box-shadow: 0 8px 22px rgba(27, 39, 60, 0.09);
+}
+
+.material-card-selected {
+  border: 2px solid #315bd6;
 }
 
 .material-texture {
@@ -178,8 +363,7 @@
 
 .texture-textured-paint {
   background-color: #b7a997;
-  background-image:
-    radial-gradient(#e4d9ca 1px, transparent 1.5px);
+  background-image: radial-gradient(#e4d9ca 1px, transparent 1.5px);
   background-size: 7px 7px;
 }
 
@@ -212,8 +396,7 @@
 
 .texture-sand-texture {
   background-color: #c5b18f;
-  background-image:
-    radial-gradient(rgba(80,60,30,.25) 1px, transparent 1.5px);
+  background-image: radial-gradient(rgba(80,60,30,.25) 1px, transparent 1.5px);
   background-size: 5px 5px;
 }
 
@@ -342,6 +525,39 @@
   font-size: 10px;
 }
 
+/* Assign and replace actions */
+
+.material-assign-button {
+  width: 100%;
+  margin-top: 15px;
+  padding: 11px 15px;
+  border: none;
+  border-radius: 7px;
+  background: #315bd6;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.material-assign-button:hover:not(:disabled) {
+  background: #2449b5;
+}
+
+.material-assign-button:disabled {
+  background: #aab5cc;
+  cursor: not-allowed;
+}
+
+.material-assign-button.assigned {
+  background: #e7edf9;
+  color: #315bd6;
+  cursor: default;
+}
+
+/* Status and feedback */
+
 .material-status {
   padding: 45px 20px;
   border: 1px dashed #cbd2df;
@@ -376,6 +592,27 @@
   cursor: pointer;
 }
 
+.material-feedback {
+  padding: 13px 16px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.material-success {
+  border: 1px solid #b9dfc5;
+  background: #f0faf3;
+  color: #267344;
+}
+
+.material-feedback-error {
+  border: 1px solid #e6bcbc;
+  background: #fff5f5;
+  color: #a33b3b;
+}
+
+/* Footer */
+
 .material-footer {
   display: flex;
   justify-content: flex-end;
@@ -403,8 +640,14 @@
   cursor: not-allowed;
 }
 
+/* Responsive layout */
+
 @media (max-width: 1000px) {
   .material-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .material-assignment-snapshot {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -430,5 +673,26 @@
   .material-category-button {
     padding: 9px 11px;
     font-size: 12px;
+  }
+
+  .material-configuration-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .material-version-form {
+    grid-template-columns: 1fr;
+  }
+
+  .material-version-form label {
+    grid-column: auto;
+  }
+
+  .material-selection-summary {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .material-assignment-snapshot {
+    grid-template-columns: 1fr 1fr;
   }
 }

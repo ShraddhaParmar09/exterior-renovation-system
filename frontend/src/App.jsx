@@ -53,6 +53,7 @@ function App() {
         <MaterialSelection
           onBack={() => goToScreen("regions")}
           onContinue={() => goToScreen("preview")}
+          uploadedProject={uploadedProject}
         />
       );
 

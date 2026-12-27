@@ -8,9 +8,11 @@ from fastapi.staticfiles import StaticFiles
 from app.database import Base, SessionLocal, engine
 from app.models.project import Project, Region
 from app.models.material import Material
+from app.models.design import DesignVersion, MaterialAssignment
 from app.routes.projects import router as projects_router
 from app.routes.regions import router as regions_router
 from app.routes.materials import router as materials_router
+from app.routes.designs import router as designs_router
 from app.services.material_service import seed_material_catalogue
 
 
@@ -47,6 +49,7 @@ app.add_middleware(
 app.include_router(projects_router)
 app.include_router(regions_router)
 app.include_router(materials_router)
+app.include_router(designs_router)
 
 app.mount(
     "/uploads",
