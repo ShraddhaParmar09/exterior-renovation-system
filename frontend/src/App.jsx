@@ -14,6 +14,7 @@ function App() {
   const [message, setMessage] = useState("Connecting to backend...");
   const [activeScreen, setActiveScreen] = useState("dashboard");
   const [uploadedProject, setUploadedProject] = useState(null);
+  const [selectedDesignVersionId, setSelectedDesignVersionId] = useState("");
 
   useEffect(() => {
     api.get("/")
@@ -27,6 +28,11 @@ function App() {
 
   const goToScreen = (screen) => {
     setActiveScreen(screen);
+  };
+
+  const handleMaterialContinue = (designVersionId) => {
+    setSelectedDesignVersionId(designVersionId);
+    goToScreen("preview");
   };
 
   switch (activeScreen) {
@@ -52,7 +58,7 @@ function App() {
       return (
         <MaterialSelection
           onBack={() => goToScreen("regions")}
-          onContinue={() => goToScreen("preview")}
+          onContinue={handleMaterialContinue}
           uploadedProject={uploadedProject}
         />
       );
@@ -62,6 +68,8 @@ function App() {
         <RenovationPreview
           onBack={() => goToScreen("materials")}
           onContinue={() => goToScreen("estimation")}
+          uploadedProject={uploadedProject}
+          designVersionId={selectedDesignVersionId}
         />
       );
 
@@ -79,6 +87,7 @@ function App() {
           onBack={() => goToScreen("estimation")}
           onDashboard={() => {
             setUploadedProject(null);
+            setSelectedDesignVersionId("");
             goToScreen("dashboard");
           }}
         />
@@ -89,6 +98,7 @@ function App() {
         <Dashboard
           onCreateProject={() => {
             setUploadedProject(null);
+            setSelectedDesignVersionId("");
             goToScreen("upload");
           }}
           backendMessage={message}

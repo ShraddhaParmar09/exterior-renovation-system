@@ -328,6 +328,12 @@ function MaterialSelection({ onBack, onContinue, uploadedProject }) {
     setSuccessMessage("");
   };
 
+  const handleContinue = () => {
+    if (!selectedVersionId || !selectedVersion) return;
+
+    onContinue(selectedVersionId);
+  };
+
   return (
     <main className="screen-container material-screen">
       <header className="screen-header material-header">
@@ -759,8 +765,13 @@ function MaterialSelection({ onBack, onContinue, uploadedProject }) {
           <footer className="material-footer">
             <button
               className="material-continue-button"
-              onClick={onContinue}
-              disabled={assignmentLoading || Boolean(assignmentError)}
+              onClick={handleContinue}
+              disabled={
+                assignmentLoading ||
+                Boolean(assignmentError) ||
+                !selectedVersionId ||
+                !selectedVersion
+              }
             >
               Continue →
             </button>

@@ -13,13 +13,22 @@ from app.routes.projects import router as projects_router
 from app.routes.regions import router as regions_router
 from app.routes.materials import router as materials_router
 from app.routes.designs import router as designs_router
+from app.routes.previews import router as previews_router
 from app.services.material_service import seed_material_catalogue
 
 
 Base.metadata.create_all(bind=engine)
 
-MASK_DIR = Path(__file__).resolve().parents[1] / "masks"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+MASK_DIR = BACKEND_DIR / "masks"
+UPLOAD_DIR = BACKEND_DIR / "uploads"
+GENERATED_DIR = BACKEND_DIR / "generated"
+
 MASK_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+
 
 app = FastAPI(
     title="Exterior Renovation System",
@@ -46,14 +55,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 app.include_router(projects_router)
 app.include_router(regions_router)
 app.include_router(materials_router)
 app.include_router(designs_router)
+app.include_router(previews_router)
+
 
 app.mount(
     "/uploads",
-    StaticFiles(directory="uploads"),
+    StaticFiles(directory=str(UPLOAD_DIR)),
     name="uploads",
 )
 
@@ -61,6 +73,12 @@ app.mount(
     "/masks",
     StaticFiles(directory=str(MASK_DIR)),
     name="masks",
+)
+
+app.mount(
+    "/generated",
+    StaticFiles(directory=str(GENERATED_DIR)),
+    name="generated",
 )
 
 
