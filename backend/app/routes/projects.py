@@ -4,12 +4,20 @@ import uuid
 from pathlib import Path
 
 import numpy as np
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from PIL import Image, ImageStat, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.project import Project
+from app.schemas.project import ProjectUpdate
 
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
@@ -17,7 +25,7 @@ router = APIRouter(prefix="/api/projects", tags=["Projects"])
 UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_FILE_SIZE = 10 * 1024 * 1024
 MIN_IMAGE_DIMENSION = 300
 
 ALLOWED_FORMATS = {
@@ -42,7 +50,6 @@ def check_image_quality(image: Image.Image) -> list[str]:
             "The image appears overexposed. Try uploading a clearer photo."
         )
 
-    # Blur detection using the variance of the Laplacian.
     import cv2
 
     image_array = np.array(grayscale)
@@ -58,15 +65,51 @@ def check_image_quality(image: Image.Image) -> list[str]:
     return warnings
 
 
+def serialize_project(project: Project) -> dict:
+    """Convert a project database record into an API response."""
+    return {
+        "project_id": project.project_id,
+        "project_name": project.project_name,
+        "created_at": (
+            project.created_at.isoformat()
+            if project.created_at
+            else None
+        ),
+        "image": {
+            "filename": project.image_filename,
+            "image_url": project.image_url,
+            "width": project.image_width,
+            "height": project.image_height,
+        },
+        "redesigned_image_url": project.redesigned_image_url,
+        "status": project.status,
+    }
+
+
 @router.post("/upload")
 async def upload_house_image(
     file: UploadFile | None = File(default=None),
+    project_name: str = Form(default="Untitled Project"),
     db: Session = Depends(get_db),
 ):
     if file is None:
         raise HTTPException(
             status_code=400,
             detail="Please select an image to upload.",
+        )
+
+    project_name = project_name.strip()
+
+    if not project_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Project name cannot be empty.",
+        )
+
+    if len(project_name) > 150:
+        raise HTTPException(
+            status_code=400,
+            detail="Project name cannot exceed 150 characters.",
         )
 
     extension = Path(file.filename or "").suffix.lower()
@@ -159,21 +202,34 @@ async def upload_house_image(
 
     save_path.write_bytes(contents)
 
-    # Save project metadata in the database.
     db_project = Project(
         project_id=project_id,
+        project_name=project_name,
         image_filename=saved_filename,
         image_url=f"/uploads/{saved_filename}",
         image_width=width,
         image_height=height,
+        status="Uploaded",
     )
 
-    db.add(db_project)
-    db.commit()
+    try:
+        db.add(db_project)
+        db.commit()
+        db.refresh(db_project)
+    except Exception:
+        db.rollback()
+        if save_path.exists():
+            save_path.unlink()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save the project. Please try again.",
+        )
 
     return {
         "message": "House image uploaded successfully.",
         "project_id": project_id,
+        "project_name": db_project.project_name,
+        "created_at": db_project.created_at.isoformat(),
         "image": {
             "filename": saved_filename,
             "image_url": f"/uploads/{saved_filename}",
@@ -187,4 +243,88 @@ async def upload_house_image(
             "status": "warning" if warnings else "good",
             "messages": warnings,
         },
+    }
+
+
+@router.get("/")
+def get_projects(db: Session = Depends(get_db)):
+    """Return all saved projects, newest first."""
+    projects = (
+        db.query(Project)
+        .order_by(Project.created_at.desc())
+        .all()
+    )
+
+    return {
+        "total_projects": len(projects),
+        "projects": [
+            serialize_project(project)
+            for project in projects
+        ],
+    }
+
+
+@router.get("/{project_id}")
+def get_project(
+    project_id: str,
+    db: Session = Depends(get_db),
+):
+    """Return details of one saved project."""
+    project = (
+        db.query(Project)
+        .filter(Project.project_id == project_id)
+        .first()
+    )
+
+    if not project:
+        raise HTTPException(
+            status_code=404,
+            detail="Project not found.",
+        )
+
+    return serialize_project(project)
+
+
+@router.put("/{project_id}")
+def update_project(
+    project_id: str,
+    request: ProjectUpdate,
+    db: Session = Depends(get_db),
+):
+    """Update the name of an existing project."""
+    project = (
+        db.query(Project)
+        .filter(Project.project_id == project_id)
+        .first()
+    )
+
+    if not project:
+        raise HTTPException(
+            status_code=404,
+            detail="Project not found.",
+        )
+
+    project_name = request.project_name.strip()
+
+    if not project_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Project name cannot be empty.",
+        )
+
+    project.project_name = project_name
+
+    try:
+        db.commit()
+        db.refresh(project)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update the project.",
+        )
+
+    return {
+        "message": "Project updated successfully.",
+        "project": serialize_project(project),
     }

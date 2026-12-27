@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import api from "./services/api";
 
@@ -28,6 +29,39 @@ function App() {
 
   const goToScreen = (screen) => {
     setActiveScreen(screen);
+  };
+
+  const handleOpenProject = async (projectId) => {
+    try {
+      const response = await api.get(`/api/projects/${projectId}`);
+      const project = response.data;
+
+      const restoredProject = {
+        project_id: project.project_id,
+        project_name: project.project_name,
+        image: {
+          filename: project.image.filename,
+          image_url: new URL(
+            project.image.image_url,
+            api.defaults.baseURL
+          ).toString(),
+          width: project.image.width,
+          height: project.image.height,
+        },
+        redesigned_image_url: project.redesigned_image_url,
+        status: project.status,
+      };
+
+      setUploadedProject(restoredProject);
+      setSelectedDesignVersionId("");
+      setEstimationResult(null);
+      goToScreen("regions");
+    } catch (error) {
+      window.alert(
+        error.response?.data?.detail ||
+        "Unable to open this project. Please try again."
+      );
+    }
   };
 
   const handleMaterialContinue = (designVersionId) => {
@@ -114,6 +148,7 @@ function App() {
             resetProject();
             goToScreen("upload");
           }}
+          onOpenProject={handleOpenProject}
           backendMessage={message}
         />
       );

@@ -21,3 +21,4 @@ backend/masks/
 
 # Local testing script
 backend/check_regions.py
+backend/renovation_step11_backup.db

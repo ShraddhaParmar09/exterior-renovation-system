@@ -1,4 +1,7 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, JSON, String
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -10,6 +13,12 @@ class Project(Base):
     project_id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
+    )
+
+    project_name: Mapped[str] = mapped_column(
+        String(150),
+        nullable=False,
+        default="Untitled Project",
     )
 
     image_filename: Mapped[str] = mapped_column(
@@ -30,6 +39,23 @@ class Project(Base):
     image_height: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
+    )
+
+    redesigned_image_url: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="Uploaded",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=datetime.utcnow,
     )
 
 

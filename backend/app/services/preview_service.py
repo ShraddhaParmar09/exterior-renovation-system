@@ -346,14 +346,26 @@ def generate_design_preview(
         format="PNG",
     )
 
+    generated_image_url = (
+        f"/generated/{project_id}/{output_filename}"
+    )
+
+    project.redesigned_image_url = generated_image_url
+    project.status = "Preview Generated"
+
+    try:
+        db.commit()
+        db.refresh(project)
+    except Exception:
+        db.rollback()
+        raise
+
     return {
         "project_id": project_id,
         "design_version_id": design_version_id,
         "design_version_name": design_version.name,
         "original_image_url": project.image_url,
-        "generated_image_url": (
-            f"/generated/{project_id}/{output_filename}"
-        ),
+        "generated_image_url": generated_image_url,
         "total_assigned_regions": len(material_summary),
         "materials": material_summary,
         "preview_notice": (

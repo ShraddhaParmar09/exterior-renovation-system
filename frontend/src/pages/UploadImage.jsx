@@ -4,6 +4,7 @@ import { useDropzone } from "react-dropzone";
 import api from "../services/api";
 
 function UploadImage({ onBack, onContinue, onUploadSuccess }) {
+  const [projectName, setProjectName] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -11,11 +12,11 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-   return () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-   };
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
   }, [previewUrl]);
 
   const onDrop = (acceptedFiles, rejectedFiles) => {
@@ -33,8 +34,8 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
     }
 
     if (acceptedFiles.length > 0) {
-       setSelectedFile(acceptedFiles[0]);
-       setPreviewUrl(URL.createObjectURL(acceptedFiles[0]));
+      setSelectedFile(acceptedFiles[0]);
+      setPreviewUrl(URL.createObjectURL(acceptedFiles[0]));
     }
   };
 
@@ -52,6 +53,11 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
   });
 
   const handleUpload = async () => {
+    if (!projectName.trim()) {
+      setError("Please enter a project name.");
+      return;
+    }
+
     if (!selectedFile) {
       setError("Please select an image first.");
       return;
@@ -63,6 +69,7 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
 
     const formData = new FormData();
     formData.append("file", selectedFile);
+    formData.append("project_name", projectName.trim());
 
     try {
       const response = await api.post(
@@ -112,6 +119,19 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
       </header>
 
       <section className="upload-section">
+        <div className="project-name-field">
+          <label htmlFor="project-name">Project Name</label>
+          <input
+            id="project-name"
+            type="text"
+            value={projectName}
+            onChange={(event) => setProjectName(event.target.value)}
+            placeholder="e.g. My Home Renovation"
+            maxLength={150}
+            disabled={uploading || Boolean(uploadResult)}
+          />
+        </div>
+
         <div
           {...getRootProps()}
           className={`upload-placeholder ${isDragActive ? "drag-active" : ""}`}
@@ -133,7 +153,7 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
           <button
             type="button"
             onClick={open}
-            disabled={uploading}
+            disabled={uploading || Boolean(uploadResult)}
           >
             Choose Image
           </button>
@@ -182,6 +202,10 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
           {uploadResult && (
             <>
               <p>
+                Project: {uploadResult.project_name}
+              </p>
+
+              <p>
                 Status: {uploadResult.quality.status === "good"
                   ? "Image quality looks good."
                   : "Image uploaded with warnings."}
@@ -205,7 +229,7 @@ function UploadImage({ onBack, onContinue, onUploadSuccess }) {
           <button
             type="button"
             onClick={handleUpload}
-            disabled={uploading}
+            disabled={uploading || !projectName.trim()}
           >
             {uploading ? "Uploading..." : "Upload Image"}
           </button>

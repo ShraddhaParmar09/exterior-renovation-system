@@ -1,0 +1,296 @@
+
+.dashboard {
+  width: 100%;
+  min-height: 100vh;
+  color: #292333;
+  text-align: left;
+  background: #faf9fc;
+}
+
+.dashboard-header {
+  padding: 24px 6%;
+  border-bottom: 1px solid #eae6ef;
+  background: #fff;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #292333;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.brand-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 12px;
+  color: #fff;
+  background: #873bd8;
+  font-size: 24px;
+}
+
+.welcome-section {
+  padding: 76px 8% 65px;
+  background: linear-gradient(135deg, #f6efff, #fff 75%);
+}
+
+.eyebrow {
+  color: #873bd8;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+}
+
+.welcome-section h1 {
+  max-width: 760px;
+  margin: 20px 0;
+  color: #21172d;
+  font-size: clamp(36px, 5vw, 56px);
+  line-height: 1.12;
+}
+
+.welcome-description {
+  max-width: 650px;
+  color: #71687d;
+  line-height: 1.8;
+}
+
+.primary-button,
+.open-project-button {
+  padding: 13px 22px;
+  border: none;
+  border-radius: 9px;
+  color: #fff;
+  background: #873bd8;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary-button {
+  margin-top: 28px;
+}
+
+.primary-button:hover,
+.open-project-button:hover {
+  background: #7028bd;
+}
+
+.connection-status {
+  margin-top: 18px;
+  color: #81768d;
+  font-size: 13px;
+}
+
+.projects-section,
+.instructions-section {
+  padding: 55px 8%;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 25px;
+}
+
+.section-heading h2,
+.instructions-section > h2 {
+  margin-top: 8px;
+  color: #292333;
+}
+
+.project-count {
+  color: #81768d;
+  font-size: 13px;
+}
+
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+.project-card {
+  padding: 22px;
+  border: 1px solid #e9e3ef;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgba(42, 24, 61, 0.04);
+}
+
+.project-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  color: #873bd8;
+  background: #f2e8ff;
+  font-size: 24px;
+}
+
+.project-status {
+  padding: 5px 10px;
+  border-radius: 20px;
+  color: #6b488b;
+  background: #f3eafa;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.project-card h3 {
+  margin: 18px 0 7px;
+  color: #292333;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.project-date {
+  color: #887f92;
+  font-size: 13px;
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.open-project-button,
+.rename-project-button {
+  padding: 10px 13px;
+  font-size: 12px;
+}
+
+.rename-project-button {
+  border: 1px solid #ded3e9;
+  border-radius: 9px;
+  color: #71419a;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rename-project-button:hover {
+  background: #f7f0fc;
+}
+
+.empty-projects,
+.project-message,
+.project-error {
+  padding: 48px 20px;
+  border: 1px dashed #ded3e9;
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+}
+
+.empty-icon {
+  margin-bottom: 12px;
+  color: #873bd8;
+  font-size: 36px;
+}
+
+.empty-projects h3 {
+  color: #292333;
+}
+
+.empty-projects p {
+  max-width: 420px;
+  margin: 8px auto 0;
+  color: #81768d;
+  font-size: 14px;
+}
+
+.project-error {
+  color: #b42318;
+}
+
+.project-error button {
+  margin-top: 12px;
+  cursor: pointer;
+}
+
+.instructions-section {
+  background: #fff;
+}
+
+.instructions-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 25px;
+}
+
+.instruction-card {
+  padding: 20px;
+  border: 1px solid #ece7f1;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.step-number {
+  color: #873bd8;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.instruction-card h3 {
+  margin: 16px 0 8px;
+  color: #292333;
+  font-size: 16px;
+}
+
+.instruction-card p {
+  color: #81768d;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dashboard-footer {
+  padding: 25px;
+  border-top: 1px solid #ece7f1;
+  color: #81768d;
+  background: #faf9fc;
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .welcome-section,
+  .projects-section,
+  .instructions-section {
+    padding: 40px 6%;
+  }
+
+  .instructions-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .section-heading {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .instructions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .project-actions > button {
+    flex: 1;
+  }
+}

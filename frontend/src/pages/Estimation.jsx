@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../services/api";
 import "./Estimation.css";
 
@@ -66,6 +66,74 @@ function getInitialSettings(assignments) {
   return initialSettings;
 }
 
+function restoreSavedSettings(assignments, savedEstimate) {
+  const restoredSettings = getInitialSettings(assignments);
+
+  // Prefer the exact settings saved by the latest POST request.
+  if (
+    Array.isArray(savedEstimate.settings) &&
+    savedEstimate.settings.length > 0
+  ) {
+    savedEstimate.settings.forEach((savedSetting) => {
+      if (!restoredSettings[savedSetting.region_id]) {
+        return;
+      }
+
+      restoredSettings[savedSetting.region_id] = {
+        ...restoredSettings[savedSetting.region_id],
+        coverage_per_unit:
+          savedSetting.coverage_per_unit ?? "",
+        wastage_percentage:
+          savedSetting.wastage_percentage ?? 10,
+        coats: savedSetting.coats ?? 1,
+        tile_width_ft: savedSetting.tile_width_ft ?? "",
+        tile_height_ft: savedSetting.tile_height_ft ?? "",
+        railing_allowance_ft:
+          savedSetting.railing_allowance_ft ?? 0,
+        material_rate: savedSetting.material_rate ?? 0,
+        labour_rate: savedSetting.labour_rate ?? 0,
+        labour_method: savedSetting.labour_method || "area",
+      };
+    });
+
+    return restoredSettings;
+  }
+
+  // Older saved estimates may not contain settings.
+  // Recover available values from the calculation results.
+  (savedEstimate.result?.results || []).forEach((result) => {
+    const regionId = result.region_id;
+
+    if (!restoredSettings[regionId]) {
+      return;
+    }
+
+    restoredSettings[regionId] = {
+      ...restoredSettings[regionId],
+      coverage_per_unit:
+        result.coverage_per_unit ??
+        restoredSettings[regionId].coverage_per_unit,
+      wastage_percentage:
+        result.wastage_percentage ??
+        restoredSettings[regionId].wastage_percentage,
+      coats:
+        result.coats ??
+        restoredSettings[regionId].coats,
+      material_rate:
+        result.material_rate ??
+        restoredSettings[regionId].material_rate,
+      labour_rate:
+        result.labour_rate ??
+        restoredSettings[regionId].labour_rate,
+      labour_method:
+        result.labour_method ||
+        restoredSettings[regionId].labour_method,
+    };
+  });
+
+  return restoredSettings;
+}
+
 function toNumberOrNull(value) {
   if (value === "" || value === null || value === undefined) {
     return null;
@@ -129,6 +197,10 @@ function Estimation({
   const [settingsReady, setSettingsReady] = useState(false);
   const [error, setError] = useState("");
 
+  // Prevent the automatic calculation effect from overwriting
+  // a restored estimate immediately after loading it.
+  const skipNextAutoCalculation = useRef(false);
+
   useEffect(() => {
     let isActive = true;
 
@@ -143,7 +215,11 @@ function Estimation({
 
       setLoading(true);
       setSettingsReady(false);
+      setAssignments([]);
+      setSettings({});
+      setEstimation(null);
       setError("");
+      skipNextAutoCalculation.current = false;
 
       try {
         const assignmentResponse = await api.get(
@@ -156,8 +232,52 @@ function Estimation({
           assignmentResponse.data.assignments || [];
 
         setAssignments(loadedAssignments);
-        setSettings(getInitialSettings(loadedAssignments));
-        setSettingsReady(true);
+
+        const defaultSettings =
+          getInitialSettings(loadedAssignments);
+
+        if (loadedAssignments.length === 0) {
+          setSettings(defaultSettings);
+          setSettingsReady(true);
+          return;
+        }
+
+        // Retrieve the saved estimate for this design version.
+        try {
+          const savedResponse = await api.get(
+            `/api/projects/${projectId}/design-versions/${designVersionId}/estimation`
+          );
+
+          if (!isActive) return;
+
+          const savedEstimate = savedResponse.data;
+
+          setEstimation(savedEstimate.result || null);
+
+          setSettings(
+            restoreSavedSettings(
+              loadedAssignments,
+              savedEstimate
+            )
+          );
+
+          // Keep the restored result until the user edits a setting.
+          skipNextAutoCalculation.current = true;
+        } catch (savedError) {
+          if (!isActive) return;
+
+          if (savedError.response?.status === 404) {
+            // No saved estimate exists. Use defaults and allow
+            // the existing automatic calculation workflow.
+            setSettings(defaultSettings);
+          } else {
+            throw savedError;
+          }
+        }
+
+        if (isActive) {
+          setSettingsReady(true);
+        }
       } catch (loadError) {
         if (isActive) {
           setError(
@@ -222,6 +342,11 @@ function Estimation({
       loading ||
       assignments.length === 0
     ) {
+      return undefined;
+    }
+
+    if (skipNextAutoCalculation.current) {
+      skipNextAutoCalculation.current = false;
       return undefined;
     }
 
