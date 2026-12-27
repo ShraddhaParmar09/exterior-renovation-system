@@ -63,7 +63,7 @@ function getInitialMeasurement(region) {
     width: saved.width ?? "",
     height: saved.height ?? "",
     depth: saved.depth ?? "",
-    railingLength: saved.railing_length ?? "",
+    railingLength: saved.railing_length_ft ?? saved.railing_length ?? "",
     measurementMethod:
       saved.measurement_method || "Manual measurement",
     confidence: saved.confidence || "User measured",

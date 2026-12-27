@@ -114,6 +114,56 @@ function MaterialSelection({ onBack, onContinue, uploadedProject }) {
           loadedVersions = [createdVersion.data];
         }
 
+        // Find which design version has the most recently saved estimate.
+        const estimateResponses = await Promise.allSettled(
+          loadedVersions.map((version) =>
+            api.get(
+              `/api/projects/${projectId}/design-versions/${version.design_version_id}/estimation`
+            )
+          )
+        );
+
+        if (!isActive) return;
+
+        const savedEstimates = [];
+
+        estimateResponses.forEach((result, index) => {
+          if (result.status === "fulfilled") {
+            savedEstimates.push({
+              version: loadedVersions[index],
+              estimate: result.value.data,
+            });
+          } else if (result.reason?.response?.status !== 404) {
+            throw result.reason;
+          }
+        });
+
+        // Prefer the version whose estimate was most recently updated.
+        savedEstimates.sort((a, b) => {
+          const dateA = new Date(
+            a.estimate.updated_at || a.estimate.created_at || 0
+          ).getTime();
+
+          const dateB = new Date(
+            b.estimate.updated_at || b.estimate.created_at || 0
+          ).getTime();
+
+          return dateB - dateA;
+        });
+
+        const latestEstimatedVersion =
+          savedEstimates.length > 0
+            ? savedEstimates[0].version
+            : null;
+
+        // Versions are returned in ascending version_number order.
+        const newestVersion = [...loadedVersions].sort(
+          (a, b) => b.version_number - a.version_number
+        )[0];
+
+        const defaultVersion =
+          latestEstimatedVersion || newestVersion;
+
         setMaterials(loadedMaterials);
         setRegions(confirmedRegions);
         setVersions(loadedVersions);
@@ -139,7 +189,7 @@ function MaterialSelection({ onBack, onContinue, uploadedProject }) {
             return previousId;
           }
 
-          return loadedVersions[0].design_version_id;
+          return defaultVersion.design_version_id;
         });
       } catch (loadError) {
         if (isActive) {

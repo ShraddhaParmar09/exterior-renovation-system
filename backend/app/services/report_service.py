@@ -87,31 +87,43 @@ def make_table(rows, widths, header=True):
     return table
 
 
-def resolve_project_images(project):
+def resolve_project_images(project, design_version_id):
     original_path = (UPLOAD_DIR / Path(project.image_filename).name).resolve()
 
-    if not original_path.is_file() or UPLOAD_DIR.resolve() not in original_path.parents:
-        raise FileNotFoundError("The original uploaded house photograph could not be found.")
-
-    preview_url = project.redesigned_image_url
-
-    if not preview_url:
+    if (
+        not original_path.is_file()
+        or UPLOAD_DIR.resolve() not in original_path.parents
+    ):
         raise FileNotFoundError(
-            "A redesigned preview has not been generated for this project."
+            "The original uploaded house photograph could not be found."
         )
 
-    relative_preview_path = preview_url.lstrip("/").replace("\\", "/")
+    project_id = str(project.project_id)
+    design_version_id = str(design_version_id)
 
-    if not relative_preview_path.startswith("generated/"):
-        raise FileNotFoundError("The redesigned preview path is invalid.")
+    if (
+        Path(project_id).name != project_id
+        or project_id in {"", ".", ".."}
+        or Path(design_version_id).name != design_version_id
+        or design_version_id in {"", ".", ".."}
+    ):
+        raise FileNotFoundError("The saved design version image path is invalid.")
 
-    preview_path = (BACKEND_DIR / relative_preview_path).resolve()
+    # Each design version has its own generated preview:
+    # backend/generated/{project_id}/{design_version_id}.png
+    preview_path = (
+        GENERATED_DIR / project_id / f"{design_version_id}.png"
+    ).resolve()
 
     if (
         GENERATED_DIR.resolve() not in preview_path.parents
         or not preview_path.is_file()
     ):
-        raise FileNotFoundError("The redesigned house photograph could not be found.")
+        raise FileNotFoundError(
+            "The redesigned preview for the saved estimate's design version "
+            "could not be found. Please generate that design version's preview "
+            "again before downloading the report."
+        )
 
     return original_path, preview_path
 
@@ -238,9 +250,16 @@ def generate_project_report(db: Session, project_id: str):
     )
 
     if not design_version:
-        raise ValueError("The design version associated with the saved estimate was not found.")
+        raise ValueError(
+            "The design version associated with the saved estimate was not found."
+        )
 
-    original_image, redesigned_image = resolve_project_images(project)
+    # Resolve the preview belonging to the exact design version
+    # associated with the latest saved estimate.
+    original_image, redesigned_image = resolve_project_images(
+        project,
+        estimate.design_version_id,
+    )
 
     regions = (
         db.query(Region)
