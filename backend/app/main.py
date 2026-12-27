@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from app.routes.projects import router as projects_router
 
 app = FastAPI(
     title="Exterior Renovation System",
@@ -15,6 +17,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(projects_router)
+
+app.mount(
+    "/uploads",
+    StaticFiles(directory="uploads"),
+    name="uploads"
+)
 
 @app.get("/")
 def read_root():

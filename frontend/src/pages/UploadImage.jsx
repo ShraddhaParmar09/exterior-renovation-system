@@ -1,5 +1,104 @@
 
-function UploadImage({ onBack, onContinue }) {
+import { useEffect, useState } from "react";
+import { useDropzone } from "react-dropzone";
+import api from "../services/api";
+
+function UploadImage({ onBack, onContinue, onUploadSuccess }) {
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+   return () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+   };
+  }, [previewUrl]);
+
+  const onDrop = (acceptedFiles, rejectedFiles) => {
+    setError("");
+    setUploadResult(null);
+    onUploadSuccess(null);
+
+    if (rejectedFiles.length > 0) {
+      setSelectedFile(null);
+      setPreviewUrl("");
+      setError(
+        "Please select a JPG, JPEG, or PNG image smaller than 10 MB."
+      );
+      return;
+    }
+
+    if (acceptedFiles.length > 0) {
+       setSelectedFile(acceptedFiles[0]);
+       setPreviewUrl(URL.createObjectURL(acceptedFiles[0]));
+    }
+  };
+
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    onDrop,
+    accept: {
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/png": [".png"],
+    },
+    maxSize: 10 * 1024 * 1024,
+    maxFiles: 1,
+    multiple: false,
+    noClick: true,
+    noKeyboard: true,
+  });
+
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      setError("Please select an image first.");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+    setUploadResult(null);
+
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+
+    try {
+      const response = await api.post(
+        "/api/projects/upload",
+        formData
+      );
+
+      const result = {
+        ...response.data,
+        image: {
+          ...response.data.image,
+          image_url: `${api.defaults.baseURL}${response.data.image.image_url}`,
+        },
+      };
+
+      setUploadResult(result);
+      onUploadSuccess(result);
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+        "Image upload failed. Please try again."
+      );
+      onUploadSuccess(null);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemove = () => {
+    setSelectedFile(null);
+    setUploadResult(null);
+    setError("");
+    onUploadSuccess(null);
+    setPreviewUrl("");
+  };
+
   return (
     <main className="screen-container">
       <header className="screen-header">
@@ -13,29 +112,113 @@ function UploadImage({ onBack, onContinue }) {
       </header>
 
       <section className="upload-section">
-        <div className="upload-placeholder">
+        <div
+          {...getRootProps()}
+          className={`upload-placeholder ${isDragActive ? "drag-active" : ""}`}
+        >
+          <input {...getInputProps()} />
+
           <div className="upload-icon">↑</div>
-          <h2>Upload exterior photograph</h2>
-          <p>Choose an image of your house to get started.</p>
+
+          <h2>
+            {isDragActive
+              ? "Drop your image here"
+              : "Upload exterior photograph"}
+          </h2>
+
+          <p>
+            Drag and drop your image here, or choose a file.
+          </p>
+
+          <button
+            type="button"
+            onClick={open}
+            disabled={uploading}
+          >
+            Choose Image
+          </button>
+
           <p className="supported-formats">
-            Supported formats: JPG, JPEG, PNG
+            Supported formats: JPG, JPEG, PNG · Maximum size: 10 MB
           </p>
         </div>
 
-        <div className="preview-placeholder">
-          <h3>Image Preview</h3>
-          <p>Your uploaded photograph will appear here.</p>
-        </div>
+        {previewUrl && (
+          <div className="preview-placeholder">
+            <h3>Image Preview</h3>
+
+            <img
+              src={previewUrl}
+              alt="Selected house exterior"
+              style={{
+                width: "100%",
+                maxHeight: "350px",
+                objectFit: "contain",
+                borderRadius: "8px",
+              }}
+            />
+
+            <p>{selectedFile.name}</p>
+
+            <button
+              type="button"
+              onClick={handleRemove}
+              disabled={uploading}
+            >
+              Remove Image
+            </button>
+          </div>
+        )}
 
         <div className="quality-status">
           <h3>Image Quality Status</h3>
-          <p>Waiting for image upload.</p>
-        </div>
-      </section>
 
-      <button onClick={onContinue}>
-        Continue →
-      </button>
+          {!uploadResult && !uploading && (
+            <p>Waiting for image upload.</p>
+          )}
+
+          {uploading && <p>Uploading and validating image...</p>}
+
+          {uploadResult && (
+            <>
+              <p>
+                Status: {uploadResult.quality.status === "good"
+                  ? "Image quality looks good."
+                  : "Image uploaded with warnings."}
+              </p>
+
+              {uploadResult.quality.messages.map((warning, index) => (
+                <p key={index}>{warning}</p>
+              ))}
+
+              <p>
+                Dimensions: {uploadResult.image.width} ×{" "}
+                {uploadResult.image.height} pixels
+              </p>
+            </>
+          )}
+
+          {error && <p role="alert">{error}</p>}
+        </div>
+
+        {selectedFile && !uploadResult && (
+          <button
+            type="button"
+            onClick={handleUpload}
+            disabled={uploading}
+          >
+            {uploading ? "Uploading..." : "Upload Image"}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onContinue}
+          disabled={!uploadResult || uploading}
+        >
+          Continue →
+        </button>
+      </section>
     </main>
   );
 }

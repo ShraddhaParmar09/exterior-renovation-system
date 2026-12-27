@@ -1,5 +1,5 @@
 
-function RegionIdentification({ onBack, onContinue }) {
+function RegionIdentification({ onBack, onContinue, uploadedProject }) {
   const regions = [
     "Walls",
     "Windows",
@@ -25,7 +25,28 @@ function RegionIdentification({ onBack, onContinue }) {
       <section className="region-layout">
         <div className="region-image-placeholder">
           <h2>House Image</h2>
-          <p>Your uploaded photograph will appear here.</p>
+
+          {uploadedProject?.image?.image_url ? (
+            <>
+              <img
+                src={uploadedProject.image.image_url}
+                alt="Uploaded house exterior"
+                style={{
+                  width: "100%",
+                  maxHeight: "450px",
+                  objectFit: "contain",
+                  borderRadius: "8px",
+                }}
+              />
+
+              <p>
+                {uploadedProject.image.width} ×{" "}
+                {uploadedProject.image.height} pixels
+              </p>
+            </>
+          ) : (
+            <p>No uploaded photograph available.</p>
+          )}
         </div>
 
         <div className="region-selection">

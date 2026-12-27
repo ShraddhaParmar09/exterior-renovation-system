@@ -13,6 +13,7 @@ import FinalReport from "./pages/FinalReport";
 function App() {
   const [message, setMessage] = useState("Connecting to backend...");
   const [activeScreen, setActiveScreen] = useState("dashboard");
+  const [uploadedProject, setUploadedProject] = useState(null);
 
   useEffect(() => {
     api.get("/")
@@ -34,6 +35,7 @@ function App() {
         <UploadImage
           onBack={() => goToScreen("dashboard")}
           onContinue={() => goToScreen("regions")}
+          onUploadSuccess={setUploadedProject}
         />
       );
 
@@ -42,6 +44,7 @@ function App() {
         <RegionIdentification
           onBack={() => goToScreen("upload")}
           onContinue={() => goToScreen("materials")}
+          uploadedProject={uploadedProject}
         />
       );
 
@@ -73,14 +76,20 @@ function App() {
       return (
         <FinalReport
           onBack={() => goToScreen("estimation")}
-          onDashboard={() => goToScreen("dashboard")}
+          onDashboard={() => {
+            setUploadedProject(null);
+            goToScreen("dashboard");
+          }}
         />
       );
 
     default:
       return (
         <Dashboard
-          onCreateProject={() => goToScreen("upload")}
+          onCreateProject={() => {
+            setUploadedProject(null);
+            goToScreen("upload");
+          }}
           backendMessage={message}
         />
       );
