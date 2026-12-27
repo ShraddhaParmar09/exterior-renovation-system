@@ -68,3 +68,8 @@ class Region(Base):
         default=False,
         nullable=False,
     )
+
+    mask_path: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )

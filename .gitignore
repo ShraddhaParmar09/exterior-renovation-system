@@ -14,3 +14,10 @@ frontend/dist/
 backend/uploads/*
 backend/generated/*
 backend/reports/*
+
+# Local database and generated region masks
+backend/renovation.db
+backend/masks/
+
+# Local testing script
+backend/check_regions.py

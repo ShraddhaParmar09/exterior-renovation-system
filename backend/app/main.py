@@ -1,19 +1,40 @@
+
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.routes.projects import router as projects_router
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.models.project import Project, Region
+from app.models.material import Material
+from app.routes.projects import router as projects_router
 from app.routes.regions import router as regions_router
+from app.routes.materials import router as materials_router
+from app.services.material_service import seed_material_catalogue
+
 
 Base.metadata.create_all(bind=engine)
+
+MASK_DIR = Path(__file__).resolve().parents[1] / "masks"
+MASK_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="Exterior Renovation System",
     description="AI-Based Exterior House Renovation & Cost Estimation System",
-    version="1.0.0"
+    version="1.0.0",
 )
+
+
+@app.on_event("startup")
+def initialize_material_catalogue():
+    db = SessionLocal()
+
+    try:
+        seed_material_catalogue(db)
+    finally:
+        db.close()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -25,13 +46,23 @@ app.add_middleware(
 
 app.include_router(projects_router)
 app.include_router(regions_router)
+app.include_router(materials_router)
 
 app.mount(
     "/uploads",
     StaticFiles(directory="uploads"),
-    name="uploads"
+    name="uploads",
 )
+
+app.mount(
+    "/masks",
+    StaticFiles(directory=str(MASK_DIR)),
+    name="masks",
+)
+
 
 @app.get("/")
 def read_root():
-    return {"message": "Exterior Renovation System API is running"}
+    return {
+        "message": "Exterior Renovation System API is running"
+    }

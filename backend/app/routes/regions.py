@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -9,6 +8,17 @@ from app.services.region_service import save_project_regions
 
 
 router = APIRouter(prefix="/api/projects", tags=["Regions"])
+
+
+def serialize_region(region: Region):
+    return {
+        "region_id": region.region_id,
+        "region_type": region.region_type,
+        "polygon_coordinates": region.polygon_coordinates,
+        "estimated_dimensions": region.estimated_dimensions,
+        "is_confirmed": region.is_confirmed,
+        "mask_path": region.mask_path,
+    }
 
 
 @router.get("/{project_id}/regions")
@@ -34,13 +44,7 @@ def get_regions(
         "project_id": project_id,
         "total_regions": len(saved_regions),
         "regions": [
-            {
-                "region_id": region.region_id,
-                "region_type": region.region_type,
-                "polygon_coordinates": region.polygon_coordinates,
-                "estimated_dimensions": region.estimated_dimensions,
-                "is_confirmed": region.is_confirmed,
-            }
+            serialize_region(region)
             for region in saved_regions
         ],
     }
@@ -58,11 +62,18 @@ def save_regions(
             detail="Please confirm the regions before saving.",
         )
 
-    saved_regions = save_project_regions(
-        db=db,
-        project_id=project_id,
-        request=request,
-    )
+    try:
+        saved_regions = save_project_regions(
+            db=db,
+            project_id=project_id,
+            request=request,
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
     if saved_regions is None:
         raise HTTPException(
@@ -71,17 +82,11 @@ def save_regions(
         )
 
     return {
-        "message": "Regions saved successfully.",
+        "message": "Regions and masks saved successfully.",
         "project_id": project_id,
         "total_regions": len(saved_regions),
         "regions": [
-            {
-                "region_id": region.region_id,
-                "region_type": region.region_type,
-                "polygon_coordinates": region.polygon_coordinates,
-                "estimated_dimensions": region.estimated_dimensions,
-                "is_confirmed": region.is_confirmed,
-            }
+            serialize_region(region)
             for region in saved_regions
         ],
     }
