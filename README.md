@@ -1,3 +1,4 @@
+
 # 🏡 Exterior Renovation Studio
 
 ### AI-Based Exterior House Renovation & Cost Estimation System
@@ -20,6 +21,9 @@
   <img src="https://img.shields.io/badge/SQLite-Database-003B57?style=flat-square&logo=sqlite&logoColor=white" />
   <img src="https://img.shields.io/badge/SQLAlchemy-ORM-D71F00?style=flat-square" />
   <img src="https://img.shields.io/badge/ReportLab-PDF_Reports-2E8B57?style=flat-square" />
+  <a href="https://github.com/ShraddhaParmar09/exterior-renovation-system/releases/latest">
+    <img src="https://img.shields.io/github/v/release/ShraddhaParmar09/exterior-renovation-system?color=8B5CF6&label=Latest%20Release" />
+  </a>
 </p>
 
 ---
@@ -36,10 +40,34 @@ The application connects image processing, interactive region editing, material 
 
 > From an uploaded photograph to a complete renovation estimate — everything organized in one workspace.
 
+## 🎬 Project Demo
+
+<p align="center">
+  <a href="https://github.com/ShraddhaParmar09/exterior-renovation-system/releases/tag/v1.0.0">
+    <img src="https://img.shields.io/badge/▶_WATCH_PROJECT_DEMO-Download_Full_Video-8B5CF6?style=for-the-badge&logo=github&logoColor=white" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>Explore Exterior Renovation Studio in action!</strong>
+  <br/>
+  See the complete application workflow, from house image upload and region identification to material selection, renovation preview, cost estimation, and PDF report generation.
+  <br/><br/>
+  📥 The complete demonstration video is available in the GitHub Release assets.
+</p>
+
+<p align="center">
+  <a href="https://github.com/ShraddhaParmar09/exterior-renovation-system/releases">
+    View All Releases
+  </a>
+</p>
+
+---
+
 ## 🧭 Table of Contents
 
 - [✨ About the Project](#-about-the-project)
-- [📸 Application Showcase](#-application-showcase)
+- [🎬 Project Demo](#-project-demo)
 - [🚀 Key Features](#-key-features)
 - [🖥️ Application Workflow](#️-application-workflow)
 - [🏗️ System Architecture](#️-system-architecture)
@@ -52,72 +80,6 @@ The application connects image processing, interactive region editing, material 
 - [⚠️ Assumptions and Limitations](#️-assumptions-and-limitations)
 - [🔮 Future Improvements](#-future-improvements)
 - [👩‍💻 Developer](#-developer)
-
----
-
-## 📸 Application Showcase
-
-Explore the application's major screens and renovation workflow.
-
-### 🏠 Project Dashboard
-
-<p align="center">
-  <img src="documentation/screenshots/dashboard.png" width="90%" alt="Exterior Renovation Studio dashboard" />
-</p>
-
-### 📁 Saved Projects
-
-<p align="center">
-  <img src="documentation/screenshots/saved-projects.png" width="90%" alt="Saved renovation projects" />
-</p>
-
-### 📤 Image Upload
-
-<p align="center">
-  <img src="documentation/screenshots/upload-image.png" width="90%" alt="House photograph upload and validation" />
-</p>
-
-### ✏️ Building Region Identification
-
-<p align="center">
-  <img src="documentation/screenshots/region-identification.png" width="90%" alt="Interactive building region identification" />
-</p>
-
-### 📐 Measurements
-
-<p align="center">
-  <img src="documentation/screenshots/measurements.png" width="90%" alt="Building region measurements" />
-</p>
-
-### 🎨 Material Selection
-
-<p align="center">
-  <img src="documentation/screenshots/material-selection.png" width="90%" alt="Exterior material selection" />
-</p>
-
-### 🏡 Renovation Preview
-
-<p align="center">
-  <img src="documentation/screenshots/renovation-preview.png" width="90%" alt="Original and redesigned house preview" />
-</p>
-
-### 🧮 Cost Estimation
-
-<p align="center">
-  <img src="documentation/screenshots/cost-estimation.png" width="90%" alt="Renovation quantity and cost estimation" />
-</p>
-
-### 📑 Final Report
-
-<p align="center">
-  <img src="documentation/screenshots/final-report.png" width="90%" alt="Final renovation report screen" />
-</p>
-
-### 📄 Generated PDF Report
-
-<p align="center">
-  <img src="documentation/screenshots/pdf-report.png" width="90%" alt="Generated renovation PDF report" />
-</p>
 
 ---
 
@@ -369,19 +331,6 @@ exterior-renovation-system/
 │   │
 │   └── package.json
 │
-├── documentation/
-│   └── screenshots/
-│       ├── dashboard.png
-│       ├── saved-projects.png
-│       ├── upload-image.png
-│       ├── region-identification.png
-│       ├── measurements.png
-│       ├── material-selection.png
-│       ├── renovation-preview.png
-│       ├── cost-estimation.png
-│       ├── final-report.png
-│       └── pdf-report.png
-│
 ├── sample_data/
 ├── .gitignore
 └── README.md
@@ -566,7 +515,6 @@ Potential directions for extending the platform:
 - User authentication and multi-user project management.
 - Interactive 3D exterior visualization.
 - Cloud storage and deployment.
-- Short animated product walkthrough demonstrating the complete renovation workflow.
 
 ---
 
