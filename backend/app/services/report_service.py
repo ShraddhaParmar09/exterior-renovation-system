@@ -32,7 +32,7 @@ UPLOAD_DIR = BACKEND_DIR / "uploads"
 GENERATED_DIR = BACKEND_DIR / "generated"
 REPORT_DIR = BACKEND_DIR / "reports"
 
-APPLICATION_NAME = "Exterior Renovation System"
+APPLICATION_NAME = "Exterior Renovation Studio"
 
 
 def safe_text(value):

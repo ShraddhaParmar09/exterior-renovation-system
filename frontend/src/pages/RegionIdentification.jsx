@@ -1,17 +1,34 @@
-
-import { useEffect, useState } from "react";
-import api from "../services/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Stage,
-  Layer,
-  Image as KonvaImage,
-  Line,
   Circle,
+  Group,
+  Image as KonvaImage,
+  Layer,
+  Line,
+  Rect,
+  Stage,
   Text,
 } from "react-konva";
-
-const CANVAS_WIDTH = 900;
-const CANVAS_HEIGHT = 600;
+import api from "../services/api";
+import { formatNumber, getErrorMessage } from "../utils/formatters";
+import {
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconArrowLeft,
+  IconArrowRight,
+  IconCheck,
+  IconCheckCircle,
+  IconClose,
+  IconEdit,
+  IconPolygon,
+  IconRuler,
+  IconTrash,
+  IconUndo,
+} from "../components/Icons";
+import EmptyState from "../components/EmptyState";
+import MetricCard from "../components/MetricCard";
+import StatusBadge from "../components/StatusBadge";
+import "./RegionIdentification.css";
 
 const REGION_TYPES = [
   "Main Wall",
@@ -24,36 +41,72 @@ const REGION_TYPES = [
   "Roof Edge",
 ];
 
+const REGION_COLORS = {
+  "Main Wall": { stroke: "#0f4c5c", fill: "rgba(15, 76, 92, 0.22)" },
+  Window: { stroke: "#2563eb", fill: "rgba(37, 99, 235, 0.22)" },
+  Door: { stroke: "#b45309", fill: "rgba(180, 83, 9, 0.22)" },
+  Balcony: { stroke: "#0d9488", fill: "rgba(13, 148, 136, 0.22)" },
+  Pillar: { stroke: "#6d28d9", fill: "rgba(109, 40, 217, 0.20)" },
+  "Parapet Wall": { stroke: "#475569", fill: "rgba(71, 85, 105, 0.24)" },
+  "Gate Area": { stroke: "#be123c", fill: "rgba(190, 18, 60, 0.20)" },
+  "Roof Edge": { stroke: "#4d7c0f", fill: "rgba(77, 124, 15, 0.22)" },
+  unlabelled: { stroke: "#d97706", fill: "rgba(217, 119, 6, 0.22)" },
+};
+
 const MEASUREMENT_METHOD_OPTIONS = [
   "Manual measurement",
   "Reference-based estimate",
   "Assumption",
 ];
 
+const EMPTY_MEASUREMENT = {
+  width: "",
+  height: "",
+  depth: "",
+  railingLength: "",
+  measurementMethod: "Manual measurement",
+  confidence: "User measured",
+  assumption: "",
+  isCladding: false,
+  isConfirmed: false,
+};
+
+const CANVAS_PADDING = 16;
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function getRegionColor(type) {
+  return REGION_COLORS[type] || REGION_COLORS.unlabelled;
+}
+
 function getPolygonBounds(points) {
-  const xs = points.filter((_, index) => index % 2 === 0);
-  const ys = points.filter((_, index) => index % 2 !== 0);
+  const xs = [];
+  const ys = [];
+  for (let i = 0; i < points.length; i += 2) {
+    xs.push(points[i]);
+    ys.push(points[i + 1]);
+  }
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
 
   return {
-    width: Math.max(...xs) - Math.min(...xs),
-    height: Math.max(...ys) - Math.min(...ys),
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX,
+    height: maxY - minY,
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2,
   };
 }
 
 function getMeasurementFromState(state, regionId) {
-  return (
-    state[regionId] || {
-      width: "",
-      height: "",
-      depth: "",
-      railingLength: "",
-      measurementMethod: "Manual measurement",
-      confidence: "User measured",
-      assumption: "",
-      isCladding: false,
-      isConfirmed: false,
-    }
-  );
+  return state[regionId] || EMPTY_MEASUREMENT;
 }
 
 function getInitialMeasurement(region) {
@@ -64,8 +117,7 @@ function getInitialMeasurement(region) {
     height: saved.height ?? "",
     depth: saved.depth ?? "",
     railingLength: saved.railing_length_ft ?? saved.railing_length ?? "",
-    measurementMethod:
-      saved.measurement_method || "Manual measurement",
+    measurementMethod: saved.measurement_method || "Manual measurement",
     confidence: saved.confidence || "User measured",
     assumption: saved.assumption || "",
     isCladding: saved.is_cladding ?? false,
@@ -98,22 +150,46 @@ function calculateRegionArea(region, measurement) {
   return width * height;
 }
 
+function buildPolygonSnapshot(polygons, measurementsMap, confirmed) {
+  return JSON.stringify({
+    confirmed,
+    polygons: polygons.map((p) => ({
+      id: p.id,
+      type: p.type,
+      points: p.points.map((v) => Math.round(v * 100) / 100),
+      m: getMeasurementFromState(measurementsMap, p.id),
+    })),
+  });
+}
+
 function RegionIdentification({
   onBack,
   onContinue,
   uploadedProject,
+  onNotify,
 }) {
+  const viewportRef = useRef(null);
+  const measurementsSectionRef = useRef(null);
+  const [stageWidth, setStageWidth] = useState(820);
+
   const [houseImage, setHouseImage] = useState(null);
-  const [imageBounds, setImageBounds] = useState(null);
+  const [imageLoading, setImageLoading] = useState(
+    Boolean(uploadedProject?.image?.image_url)
+  );
+  const [imageError, setImageError] = useState("");
+  const [regionsLoading, setRegionsLoading] = useState(false);
+
+  // Polygons are stored in ORIGINAL IMAGE PIXEL coordinates so
+  // resizing the canvas never introduces rounding or drift.
   const [currentPoints, setCurrentPoints] = useState([]);
   const [completedPolygons, setCompletedPolygons] = useState([]);
   const [selectedRegionId, setSelectedRegionId] = useState(null);
   const [isConfirmed, setIsConfirmed] = useState(false);
 
-  const [imageLoading, setImageLoading] = useState(true);
-  const [imageError, setImageError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState("");
+  const [savedSnapshot, setSavedSnapshot] = useState("");
 
   const [referenceRegionId, setReferenceRegionId] = useState("");
   const [referenceWidth, setReferenceWidth] = useState("");
@@ -121,38 +197,52 @@ function RegionIdentification({
 
   const [measurementError, setMeasurementError] = useState("");
   const [measurementSuccess, setMeasurementSuccess] = useState("");
+  const [regionValidationError, setRegionValidationError] = useState("");
+  const [hoverStartPoint, setHoverStartPoint] = useState(false);
 
+  const imageWidth = uploadedProject?.image?.width || houseImage?.naturalWidth || 0;
+  const imageHeight = uploadedProject?.image?.height || houseImage?.naturalHeight || 0;
+  const hasImageUrl = Boolean(uploadedProject?.image?.image_url);
+
+  // Observe responsive canvas viewport width
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return undefined;
+
+    const updateWidth = () => {
+      const nextWidth = Math.floor(element.clientWidth);
+      if (nextWidth > 0) {
+        setStageWidth(nextWidth);
+      }
+    };
+
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(element);
+    updateWidth();
+
+    return () => observer.disconnect();
+  }, []);
+
+  // Load house photograph
   useEffect(() => {
     const imageUrl = uploadedProject?.image?.image_url;
-
     if (!imageUrl) {
-      return;
+      return undefined;
     }
 
+    let active = true;
     const image = new window.Image();
 
     image.onload = () => {
-      const imageScale = Math.min(
-        CANVAS_WIDTH / image.width,
-        CANVAS_HEIGHT / image.height
-      );
-
-      const width = image.width * imageScale;
-      const height = image.height * imageScale;
-
+      if (!active) return;
       setHouseImage(image);
-      setImageBounds({
-        x: (CANVAS_WIDTH - width) / 2,
-        y: (CANVAS_HEIGHT - height) / 2,
-        width,
-        height,
-      });
-
       setImageLoading(false);
       setImageError("");
     };
 
     image.onerror = () => {
+      if (!active) return;
+      setHouseImage(null);
       setImageLoading(false);
       setImageError("Unable to load the uploaded house photograph.");
     };
@@ -160,24 +250,26 @@ function RegionIdentification({
     image.src = imageUrl;
 
     return () => {
+      active = false;
       image.onload = null;
       image.onerror = null;
     };
   }, [uploadedProject]);
 
-  // Restore saved regions and measurements, but never restore
-  // an old reference region or known reference width.
+  // Restore saved regions & measurements in original image coordinates
+  // (intentionally keeping reference region / width blank per session).
   useEffect(() => {
-    if (!uploadedProject?.project_id || !imageBounds) {
-      return;
+    if (!uploadedProject?.project_id) {
+      return undefined;
     }
 
     let isActive = true;
 
     const loadSavedRegions = async () => {
-      try {
-        setSaveError("");
+      setRegionsLoading(true);
+      setSaveError("");
 
+      try {
         const response = await api.get(
           `/api/projects/${uploadedProject.project_id}/regions`
         );
@@ -186,65 +278,47 @@ function RegionIdentification({
 
         const savedRegions = response.data.regions || [];
 
-        const imageWidth = uploadedProject.image.width;
-        const imageHeight = uploadedProject.image.height;
+        const restoredRegions = savedRegions.map((region) => ({
+          id: region.region_id,
+          type: region.region_type,
+          points: region.polygon_coordinates.map(Number),
+          measurement: region.estimated_dimensions || null,
+        }));
 
-        const restoredRegions = savedRegions.map((region) => {
-          const canvasCoordinates = [];
+        const restoredMeasurements = Object.fromEntries(
+          restoredRegions.map((region) => [
+            region.id,
+            getInitialMeasurement(region),
+          ])
+        );
 
-          for (
-            let i = 0;
-            i < region.polygon_coordinates.length;
-            i += 2
-          ) {
-            const originalX = region.polygon_coordinates[i];
-            const originalY = region.polygon_coordinates[i + 1];
-
-            const canvasX =
-              imageBounds.x +
-              (originalX / imageWidth) * imageBounds.width;
-
-            const canvasY =
-              imageBounds.y +
-              (originalY / imageHeight) * imageBounds.height;
-
-            canvasCoordinates.push(canvasX, canvasY);
-          }
-
-          return {
-            id: region.region_id,
-            type: region.region_type,
-            points: canvasCoordinates,
-            measurement: region.estimated_dimensions || null,
-          };
-        });
+        const restoredConfirmed =
+          restoredRegions.length > 0 &&
+          savedRegions.every((region) => region.is_confirmed);
 
         setCompletedPolygons(restoredRegions);
         setCurrentPoints([]);
-        setSelectedRegionId(null);
-
-        setMeasurements(
-          Object.fromEntries(
-            restoredRegions.map((region) => [
-              region.id,
-              getInitialMeasurement(region),
-            ])
-          )
-        );
-
-        // Start with a blank reference selection every time.
+        setSelectedRegionId(restoredRegions[0]?.id || null);
+        setMeasurements(restoredMeasurements);
         setReferenceRegionId("");
         setReferenceWidth("");
-
-        setIsConfirmed(
-          restoredRegions.length > 0 &&
-            savedRegions.every((region) => region.is_confirmed)
+        setIsConfirmed(restoredConfirmed);
+        setSavedSnapshot(
+          buildPolygonSnapshot(
+            restoredRegions,
+            restoredMeasurements,
+            restoredConfirmed
+          )
         );
       } catch (error) {
-        console.error("Error loading saved regions:", error);
-
         if (isActive) {
-          setSaveError("Unable to load previously saved regions.");
+          setSaveError(
+            getErrorMessage(error, "Unable to load previously saved regions.")
+          );
+        }
+      } finally {
+        if (isActive) {
+          setRegionsLoading(false);
         }
       }
     };
@@ -254,7 +328,95 @@ function RegionIdentification({
     return () => {
       isActive = false;
     };
-  }, [uploadedProject, imageBounds]);
+  }, [uploadedProject?.project_id]);
+
+  // Responsive canvas geometry mapping original image pixels <-> canvas pixels
+  const canvasLayout = useMemo(() => {
+    if (!imageWidth || !imageHeight) {
+      return {
+        stageWidth: Math.max(stageWidth, 280),
+        stageHeight: 420,
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        drawWidth: 0,
+        drawHeight: 0,
+      };
+    }
+
+    const safeStageWidth = Math.max(stageWidth, 260);
+    const maxHeight = safeStageWidth < 560 ? 380 : 620;
+    const minHeight = safeStageWidth < 560 ? 260 : 380;
+
+    const availW = Math.max(safeStageWidth - CANVAS_PADDING * 2, 180);
+    const rawScale = availW / imageWidth;
+    const naturalDrawH = imageHeight * rawScale;
+
+    let stageHeight = Math.round(
+      clamp(naturalDrawH + CANVAS_PADDING * 2, minHeight, maxHeight)
+    );
+    const availH = Math.max(stageHeight - CANVAS_PADDING * 2, 180);
+    const scale = Math.min(availW / imageWidth, availH / imageHeight);
+
+    const drawWidth = imageWidth * scale;
+    const drawHeight = imageHeight * scale;
+
+    if (drawHeight + CANVAS_PADDING * 2 < stageHeight && safeStageWidth < 560) {
+      stageHeight = Math.round(drawHeight + CANVAS_PADDING * 2);
+    }
+
+    return {
+      stageWidth: safeStageWidth,
+      stageHeight,
+      scale,
+      offsetX: (safeStageWidth - drawWidth) / 2,
+      offsetY: (stageHeight - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    };
+  }, [stageWidth, imageWidth, imageHeight]);
+
+  const toCanvas = useCallback(
+    (imgX, imgY) => ({
+      x: canvasLayout.offsetX + imgX * canvasLayout.scale,
+      y: canvasLayout.offsetY + imgY * canvasLayout.scale,
+    }),
+    [canvasLayout]
+  );
+
+  const toImage = useCallback(
+    (canvasX, canvasY) => ({
+      x: (canvasX - canvasLayout.offsetX) / canvasLayout.scale,
+      y: (canvasY - canvasLayout.offsetY) / canvasLayout.scale,
+    }),
+    [canvasLayout]
+  );
+
+  const pointsToCanvas = useCallback(
+    (imgPoints) => {
+      const out = [];
+      for (let i = 0; i < imgPoints.length; i += 2) {
+        out.push(
+          canvasLayout.offsetX + imgPoints[i] * canvasLayout.scale,
+          canvasLayout.offsetY + imgPoints[i + 1] * canvasLayout.scale
+        );
+      }
+      return out;
+    },
+    [canvasLayout]
+  );
+
+  const currentSnapshot = useMemo(
+    () => buildPolygonSnapshot(completedPolygons, measurements, isConfirmed),
+    [completedPolygons, measurements, isConfirmed]
+  );
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!savedSnapshot) {
+      return completedPolygons.length > 0;
+    }
+    return currentSnapshot !== savedSnapshot;
+  }, [savedSnapshot, currentSnapshot, completedPolygons.length]);
 
   const getMeasurement = (regionId) =>
     getMeasurementFromState(measurements, regionId);
@@ -270,45 +432,187 @@ function RegionIdentification({
     }));
 
     setMeasurementSuccess("");
+    setSaveSuccess("");
   };
 
-  // Calculate scale only from a reference explicitly entered
-  // during the current editing session.
-  const getScale = () => {
-    if (
-      !referenceRegionId ||
-      referenceWidth.trim() === "" ||
-      !imageBounds
-    ) {
+  // Scale in ft per ORIGINAL image pixel (responsive-invariant!)
+  const scale = useMemo(() => {
+    if (!referenceRegionId || referenceWidth.trim() === "") {
       return null;
     }
 
     const referenceRegion = completedPolygons.find(
       (region) => region.id === referenceRegionId
     );
-
     if (!referenceRegion) return null;
 
-    const referenceBounds = getPolygonBounds(referenceRegion.points);
+    const refBounds = getPolygonBounds(referenceRegion.points);
     const knownWidth = Number(referenceWidth);
 
     if (
       !Number.isFinite(knownWidth) ||
       knownWidth <= 0 ||
-      referenceBounds.width <= 0
+      refBounds.width <= 0
     ) {
       return null;
     }
 
-    return knownWidth / referenceBounds.width;
+    return knownWidth / refBounds.width;
+  }, [referenceRegionId, referenceWidth, completedPolygons]);
+
+  const finishPolygon = useCallback(() => {
+    if (isConfirmed || currentPoints.length < 6) return;
+
+    const nextNumber =
+      completedPolygons.reduce((maxId, region) => {
+        const numeric = Number(String(region.id).replace(/^R/i, ""));
+        return Number.isFinite(numeric) ? Math.max(maxId, numeric) : maxId;
+      }, 0) + 1;
+
+    const newId = `R${nextNumber}`;
+
+    setCompletedPolygons((previous) => [
+      ...previous,
+      { id: newId, type: "", points: currentPoints },
+    ]);
+    setSelectedRegionId(newId);
+    setCurrentPoints([]);
+    setHoverStartPoint(false);
+    setRegionValidationError("");
+    setSaveSuccess("");
+  }, [isConfirmed, currentPoints, completedPolygons]);
+
+  const undoLastPoint = useCallback(() => {
+    if (isConfirmed) return;
+    setCurrentPoints((previous) => previous.slice(0, -2));
+    setHoverStartPoint(false);
+  }, [isConfirmed]);
+
+  const clearCurrentPolygon = useCallback(() => {
+    if (isConfirmed) return;
+    setCurrentPoints([]);
+    setHoverStartPoint(false);
+  }, [isConfirmed]);
+
+  const deleteSelectedRegion = useCallback(() => {
+    if (isConfirmed || !selectedRegionId) return;
+
+    setCompletedPolygons((previous) =>
+      previous.filter((region) => region.id !== selectedRegionId)
+    );
+
+    setMeasurements((previous) => {
+      const updated = { ...previous };
+      delete updated[selectedRegionId];
+      return updated;
+    });
+
+    if (referenceRegionId === selectedRegionId) {
+      setReferenceRegionId("");
+      setReferenceWidth("");
+    }
+
+    setSelectedRegionId(null);
+    setRegionValidationError("");
+    setSaveSuccess("");
+  }, [isConfirmed, selectedRegionId, referenceRegionId]);
+
+  // Helpful keyboard shortcuts (ignoring inputs/selects/textareas)
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      const tag = event.target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") {
+        return;
+      }
+
+      if (isConfirmed) return;
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        if (currentPoints.length > 0) {
+          event.preventDefault();
+          undoLastPoint();
+        }
+      } else if (event.key === "Escape" && currentPoints.length > 0) {
+        event.preventDefault();
+        clearCurrentPolygon();
+      } else if (event.key === "Enter" && currentPoints.length >= 6) {
+        event.preventDefault();
+        finishPolygon();
+      } else if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        selectedRegionId &&
+        currentPoints.length === 0
+      ) {
+        event.preventDefault();
+        deleteSelectedRegion();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    isConfirmed,
+    currentPoints.length,
+    selectedRegionId,
+    undoLastPoint,
+    clearCurrentPolygon,
+    finishPolygon,
+    deleteSelectedRegion,
+  ]);
+
+  const handleCanvasClick = (event) => {
+    if (isConfirmed || !imageWidth || !imageHeight) return;
+
+    const stage = event.target.getStage();
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const insideImage =
+      pointer.x >= canvasLayout.offsetX &&
+      pointer.x <= canvasLayout.offsetX + canvasLayout.drawWidth &&
+      pointer.y >= canvasLayout.offsetY &&
+      pointer.y <= canvasLayout.offsetY + canvasLayout.drawHeight;
+
+    if (!insideImage) return;
+
+    const rawImg = toImage(pointer.x, pointer.y);
+    const clampedX = clamp(rawImg.x, 0, imageWidth);
+    const clampedY = clamp(rawImg.y, 0, imageHeight);
+
+    // Clicking near the starting point closes the polygon when >= 3 vertices exist
+    if (currentPoints.length >= 6) {
+      const startCanvas = toCanvas(currentPoints[0], currentPoints[1]);
+      const dist = Math.hypot(
+        pointer.x - startCanvas.x,
+        pointer.y - startCanvas.y
+      );
+      if (dist <= 13) {
+        finishPolygon();
+        return;
+      }
+    }
+
+    setCurrentPoints((previous) => [...previous, clampedX, clampedY]);
+    setRegionValidationError("");
   };
 
-  const scale = getScale();
+  const handleVertexDragBound = (pos) => ({
+    x: clamp(
+      pos.x,
+      canvasLayout.offsetX,
+      canvasLayout.offsetX + canvasLayout.drawWidth
+    ),
+    y: clamp(
+      pos.y,
+      canvasLayout.offsetY,
+      canvasLayout.offsetY + canvasLayout.drawHeight
+    ),
+  });
 
   const handleApplyReferenceScale = () => {
     if (!scale) {
       setMeasurementError(
-        "Select a reference region and enter its actual real-world width before applying the reference scale."
+        "Select a reference region and enter its real-world width before applying the scale."
       );
       return;
     }
@@ -345,116 +649,119 @@ function RegionIdentification({
 
     setMeasurementError("");
     setMeasurementSuccess(
-      "Reference-based estimates filled in. Review and correct each region."
+      "Reference-based estimates filled into empty fields. Review and confirm each region."
     );
-  };
-
-  const handleCanvasClick = (event) => {
-    if (isConfirmed) return;
-    if (!imageBounds) return;
-
-    const stage = event.target.getStage();
-    const pointer = stage.getPointerPosition();
-
-    if (!pointer) return;
-
-    const insideImage =
-      pointer.x >= imageBounds.x &&
-      pointer.x <= imageBounds.x + imageBounds.width &&
-      pointer.y >= imageBounds.y &&
-      pointer.y <= imageBounds.y + imageBounds.height;
-
-    if (!insideImage) return;
-
-    setCurrentPoints((previousPoints) => [
-      ...previousPoints,
-      pointer.x,
-      pointer.y,
-    ]);
-  };
-
-  const finishPolygon = () => {
-    if (isConfirmed || currentPoints.length < 6) return;
-
-    setCompletedPolygons((previousPolygons) => [
-      ...previousPolygons,
-      {
-        id: `R${
-          previousPolygons.reduce((maxId, region) => {
-            const number = Number(region.id.slice(1));
-            return Math.max(maxId, number);
-          }, 0) + 1
-        }`,
-        type: "",
-        points: currentPoints,
-      },
-    ]);
-
-    setCurrentPoints([]);
-  };
-
-  const undoLastPoint = () => {
-    if (isConfirmed) return;
-
-    setCurrentPoints((previousPoints) =>
-      previousPoints.slice(0, -2)
-    );
-  };
-
-  const clearCurrentPolygon = () => {
-    if (isConfirmed) return;
-    setCurrentPoints([]);
-  };
-
-  const deleteSelectedRegion = () => {
-    if (isConfirmed || !selectedRegionId) return;
-
-    setCompletedPolygons((previousRegions) =>
-      previousRegions.filter(
-        (region) => region.id !== selectedRegionId
-      )
-    );
-
-    setMeasurements((previous) => {
-      const updated = { ...previous };
-      delete updated[selectedRegionId];
-      return updated;
-    });
-
-    if (referenceRegionId === selectedRegionId) {
-      setReferenceRegionId("");
-      setReferenceWidth("");
-    }
-
-    setSelectedRegionId(null);
   };
 
   const confirmRegions = () => {
     if (completedPolygons.length === 0) {
-      setImageError("Please draw at least one region before confirming.");
+      setRegionValidationError("Draw at least one polygon region before confirming.");
       return;
     }
 
-    const unlabelledRegion = completedPolygons.find(
-      (region) => !region.type
-    );
-
-    if (unlabelledRegion) {
-      setSelectedRegionId(unlabelledRegion.id);
-      setImageError(
-        `Please assign a type to ${unlabelledRegion.id} before confirming.`
+    if (currentPoints.length > 0) {
+      setRegionValidationError(
+        "Finish or clear your active polygon before confirming regions."
       );
       return;
     }
 
-    setImageError("");
+    const unlabelledRegion = completedPolygons.find((region) => !region.type);
+
+    if (unlabelledRegion) {
+      setSelectedRegionId(unlabelledRegion.id);
+      setRegionValidationError(
+        `Assign a region type to ${unlabelledRegion.id} before confirming.`
+      );
+      return;
+    }
+
+    setRegionValidationError("");
     setIsConfirmed(true);
+    setSaveSuccess("");
+
+    setTimeout(() => {
+      measurementsSectionRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 60);
   };
 
   const editRegions = () => {
     setIsConfirmed(false);
     setMeasurementError("");
     setMeasurementSuccess("");
+    setSaveSuccess("");
+  };
+
+  const confirmMeasurement = (regionId) => {
+    const measurement = getMeasurement(regionId);
+    const width = Number(measurement.width);
+    const height = Number(measurement.height);
+
+    if (
+      measurement.width === "" ||
+      measurement.height === "" ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      setSelectedRegionId(regionId);
+      setMeasurementError(
+        `${regionId}: Enter valid width and height values greater than zero.`
+      );
+      return;
+    }
+
+    const region = completedPolygons.find((item) => item.id === regionId);
+
+    if (region?.type === "Pillar") {
+      const depth = Number(measurement.depth);
+
+      if (
+        measurement.depth === "" ||
+        !Number.isFinite(depth) ||
+        depth <= 0
+      ) {
+        setSelectedRegionId(regionId);
+        setMeasurementError(
+          `${regionId}: Enter a valid pillar depth greater than zero.`
+        );
+        return;
+      }
+    }
+
+    if (
+      measurement.measurementMethod === "Assumption" &&
+      !measurement.assumption.trim()
+    ) {
+      setSelectedRegionId(regionId);
+      setMeasurementError(
+        `${regionId}: Describe the assumption used for this measurement.`
+      );
+      return;
+    }
+
+    let confidence = "User measured";
+    if (measurement.measurementMethod === "Reference-based estimate") {
+      confidence = "Reference-based estimate";
+    } else if (measurement.measurementMethod === "Assumption") {
+      confidence = "Assumption-based estimate";
+    }
+
+    setMeasurements((previous) => ({
+      ...previous,
+      [regionId]: {
+        ...getMeasurementFromState(previous, regionId),
+        confidence,
+        isConfirmed: true,
+      },
+    }));
+
+    setMeasurementError("");
+    setMeasurementSuccess(`${regionId} measurement confirmed.`);
   };
 
   const validateMeasurements = () => {
@@ -480,7 +787,6 @@ function RegionIdentification({
 
       if (region.type === "Pillar") {
         const depth = Number(measurement.depth);
-
         if (
           measurement.depth === "" ||
           !Number.isFinite(depth) ||
@@ -497,7 +803,7 @@ function RegionIdentification({
       if (!measurement.isConfirmed) {
         setSelectedRegionId(region.id);
         setMeasurementError(
-          `Please confirm the measurement for ${region.id}.`
+          `Confirm the measurement for ${region.id} before saving.`
         );
         return false;
       }
@@ -506,164 +812,29 @@ function RegionIdentification({
     return true;
   };
 
-  const confirmMeasurement = (regionId) => {
-    const measurement = getMeasurement(regionId);
-    const width = Number(measurement.width);
-    const height = Number(measurement.height);
-
-    if (
-      measurement.width === "" ||
-      measurement.height === "" ||
-      !Number.isFinite(width) ||
-      !Number.isFinite(height) ||
-      width <= 0 ||
-      height <= 0
-    ) {
-      setMeasurementError(
-        "Enter a valid width and height greater than zero."
-      );
-      return;
-    }
-
-    const region = completedPolygons.find(
-      (item) => item.id === regionId
-    );
-
-    if (region?.type === "Pillar") {
-      const depth = Number(measurement.depth);
-
-      if (
-        measurement.depth === "" ||
-        !Number.isFinite(depth) ||
-        depth <= 0
-      ) {
-        setMeasurementError(
-          "Enter a valid pillar depth greater than zero."
-        );
-        return;
-      }
-    }
-
-    if (
-      measurement.measurementMethod === "Assumption" &&
-      !measurement.assumption.trim()
-    ) {
-      setMeasurementError(
-        "Please describe the assumption used for this measurement."
-      );
-      return;
-    }
-
-    let confidence = "User measured";
-
-    if (
-      measurement.measurementMethod === "Reference-based estimate"
-    ) {
-      confidence = "Reference-based estimate";
-    } else if (measurement.measurementMethod === "Assumption") {
-      confidence = "Assumption-based estimate";
-    }
-
-    setMeasurements((previous) => ({
-      ...previous,
-      [regionId]: {
-        ...getMeasurementFromState(previous, regionId),
-        confidence,
-        isConfirmed: true,
-      },
-    }));
-
-    setMeasurementError("");
-    setMeasurementSuccess(`${regionId} measurement confirmed.`);
-  };
-
-  const calculateSummary = () => {
-    let grossWallArea = 0;
-    let openingArea = 0;
-    let balconyArea = 0;
-    let pillarArea = 0;
-    let railingLength = 0;
-    let claddingArea = 0;
-
-    completedPolygons.forEach((region) => {
-      const measurement = getMeasurement(region.id);
-      const area = calculateRegionArea(region, measurement);
-
-      if (
-        region.type === "Main Wall" ||
-        region.type === "Parapet Wall" ||
-        region.type === "Roof Edge"
-      ) {
-        grossWallArea += area;
-      }
-
-      if (region.type === "Window" || region.type === "Door") {
-        openingArea += area;
-      }
-
-      if (region.type === "Balcony") {
-        balconyArea += area;
-      }
-
-      if (region.type === "Pillar") {
-        pillarArea += area;
-      }
-
-      if (measurement.railingLength !== "") {
-        const length = Number(measurement.railingLength);
-
-        if (Number.isFinite(length) && length > 0) {
-          railingLength += length;
-        }
-      }
-
-      if (
-        measurement.isCladding &&
-        (region.type === "Balcony" || region.type === "Pillar")
-      ) {
-        claddingArea += area;
-      }
-    });
-
-    const netWallArea = Math.max(0, grossWallArea - openingArea);
-
-    return {
-      grossWallArea,
-      openingArea,
-      netWallArea,
-      balconyArea,
-      pillarArea,
-      railingLength,
-      claddingArea,
-    };
-  };
-
-  const handleContinue = async () => {
+  const saveRegionsToBackend = async ({ advanceAfterSave }) => {
     if (!isConfirmed || isSaving) return;
 
     if (
       !uploadedProject?.project_id ||
-      !uploadedProject?.image?.width ||
-      !uploadedProject?.image?.height ||
-      !imageBounds
+      !imageWidth ||
+      !imageHeight
     ) {
       setSaveError("Project or image information is missing.");
       return;
     }
 
     setMeasurementError("");
+    setSaveError("");
+    setSaveSuccess("");
 
     if (!validateMeasurements()) {
       return;
     }
 
     setIsSaving(true);
-    setSaveError("");
 
     try {
-      const imageWidth = uploadedProject.image.width;
-      const imageHeight = uploadedProject.image.height;
-
       const reference = scale
         ? {
             region_id: referenceRegionId,
@@ -674,36 +845,26 @@ function RegionIdentification({
         : null;
 
       const regions = completedPolygons.map((region) => {
-        const originalCoordinates = [];
-
+        // Clamp defensively so coordinates are guaranteed inside image bounds
+        const safeCoords = [];
         for (let i = 0; i < region.points.length; i += 2) {
-          const originalX =
-            ((region.points[i] - imageBounds.x) /
-              imageBounds.width) *
-            imageWidth;
-
-          const originalY =
-            ((region.points[i + 1] - imageBounds.y) /
-              imageBounds.height) *
-            imageHeight;
-
-          originalCoordinates.push(originalX, originalY);
+          safeCoords.push(
+            clamp(region.points[i], 0, imageWidth),
+            clamp(region.points[i + 1], 0, imageHeight)
+          );
         }
 
         const measurement = getMeasurement(region.id);
         const width = Number(measurement.width);
         const height = Number(measurement.height);
         const depth =
-          measurement.depth === ""
-            ? null
-            : Number(measurement.depth);
-
+          measurement.depth === "" ? null : Number(measurement.depth);
         const area = calculateRegionArea(region, measurement);
 
         return {
           region_id: region.id,
           region_type: region.type,
-          polygon_coordinates: originalCoordinates,
+          polygon_coordinates: safeCoords,
           estimated_dimensions: {
             width,
             height,
@@ -733,737 +894,1173 @@ function RegionIdentification({
         }
       );
 
-      onContinue();
-    } catch (error) {
-      console.error("Error saving regions and measurements:", error);
+      setSavedSnapshot(
+        buildPolygonSnapshot(completedPolygons, measurements, true)
+      );
+      setSaveSuccess("Regions, masks, and measurements saved.");
+      onNotify?.("Regions, masks, and measurements saved.", "success");
 
+      if (advanceAfterSave) {
+        onContinue();
+      }
+    } catch (error) {
       setSaveError(
-        error.response?.data?.detail ||
+        getErrorMessage(
+          error,
           "Unable to save regions and measurements. Please try again."
+        )
       );
     } finally {
       setIsSaving(false);
     }
   };
 
-  const summary = calculateSummary();
+  const summary = useMemo(() => {
+    let grossWallArea = 0;
+    let openingArea = 0;
+    let balconyArea = 0;
+    let pillarArea = 0;
+    let railingLength = 0;
+    let claddingArea = 0;
 
-  const openingAreaExceedsGross =
-    summary.openingArea > summary.grossWallArea;
+    completedPolygons.forEach((region) => {
+      const measurement = getMeasurementFromState(measurements, region.id);
+      const area = calculateRegionArea(region, measurement);
+
+      if (
+        region.type === "Main Wall" ||
+        region.type === "Parapet Wall" ||
+        region.type === "Roof Edge"
+      ) {
+        grossWallArea += area;
+      }
+
+      if (region.type === "Window" || region.type === "Door") {
+        openingArea += area;
+      }
+
+      if (region.type === "Balcony") {
+        balconyArea += area;
+      }
+
+      if (region.type === "Pillar") {
+        pillarArea += area;
+      }
+
+      if (measurement.railingLength !== "") {
+        const length = Number(measurement.railingLength);
+        if (Number.isFinite(length) && length > 0) {
+          railingLength += length;
+        }
+      }
+
+      if (
+        measurement.isCladding &&
+        (region.type === "Balcony" || region.type === "Pillar")
+      ) {
+        claddingArea += area;
+      }
+    });
+
+    const netWallArea = Math.max(0, grossWallArea - openingArea);
+
+    return {
+      grossWallArea,
+      openingArea,
+      netWallArea,
+      balconyArea,
+      pillarArea,
+      railingLength,
+      claddingArea,
+    };
+  }, [completedPolygons, measurements]);
+
+  const confirmedMeasurementCount = useMemo(
+    () =>
+      completedPolygons.filter(
+        (region) => getMeasurementFromState(measurements, region.id).isConfirmed
+      ).length,
+    [completedPolygons, measurements]
+  );
+
+  const selectedRegion = completedPolygons.find(
+    (region) => region.id === selectedRegionId
+  );
+
+  const usedTypes = useMemo(() => {
+    const set = new Set(completedPolygons.map((r) => r.type || "unlabelled"));
+    return Array.from(set);
+  }, [completedPolygons]);
+
+  const openingAreaExceedsGross = summary.openingArea > summary.grossWallArea;
+  const unlabelledCount = completedPolygons.filter((r) => !r.type).length;
+
+  const activeCanvasPoints = useMemo(
+    () => pointsToCanvas(currentPoints),
+    [currentPoints, pointsToCanvas]
+  );
 
   return (
-    <main className="screen-container">
-      <header className="screen-header">
-        <button onClick={onBack}>← Back</button>
+    <main className="page-shell region-page">
+      <header className="screen-header region-header">
+        <div>
+          <span className="eyebrow">Step 2 of 6</span>
+          <h1>Building Regions &amp; Measurements</h1>
+          <p>
+            Outline building sections directly on the photograph, assign a
+            surface type to each polygon, confirm your regions, and record
+            estimated dimensions in feet.
+          </p>
+        </div>
 
-        <p className="eyebrow">STEP 02</p>
+        <div className="region-header__status">
+          {isSaving ? (
+            <StatusBadge label="Saving..." tone="info" dot />
+          ) : hasUnsavedChanges ? (
+            <StatusBadge label="Unsaved changes" tone="warning" dot />
+          ) : completedPolygons.length > 0 ? (
+            <StatusBadge label="All changes saved" tone="success" dot />
+          ) : (
+            <StatusBadge label="Draft" tone="neutral" />
+          )}
 
-        <h1>Building Region Identification</h1>
-
-        <p>
-          Draw polygon outlines around the building sections
-          you want to identify.
-        </p>
+          {isConfirmed && (
+            <StatusBadge label="Regions Confirmed" tone="accent" />
+          )}
+        </div>
       </header>
 
-      <section className="region-editor">
-        <div className="region-editor-header">
-          <div>
-            <h2>House Image Editor</h2>
-            <p>
-              Click on the photograph to add polygon points.
-              Place at least three points to finish a region.
-            </p>
-          </div>
-        </div>
+      {/* Main Studio Annotation Workspace */}
+      <section className="region-workspace" aria-label="Region annotation workspace">
+        {/* Left: Canvas Toolbar + Responsive Drafting Canvas */}
+        <div className="surface-card region-canvas-card">
+          <div className="region-toolbar">
+            <div className="region-toolbar__group">
+              <span className="region-mode-pill">
+                <IconPolygon size={14} />
+                <span>{isConfirmed ? "Locked" : "Draw Mode"}</span>
+              </span>
 
-        <div
-          style={{
-            width: "100%",
-            overflowX: "auto",
-            background: "#171717",
-            borderRadius: "12px",
-            padding: "12px",
-          }}
-        >
-          {imageLoading && uploadedProject?.image?.image_url && (
-            <p>Loading house photograph...</p>
-          )}
-
-          {!uploadedProject?.image?.image_url && (
-            <p role="alert">No uploaded house photograph found.</p>
-          )}
-
-          {imageError && uploadedProject?.image?.image_url && (
-            <p role="alert">{imageError}</p>
-          )}
-
-          {houseImage && imageBounds && (
-            <Stage
-              width={CANVAS_WIDTH}
-              height={CANVAS_HEIGHT}
-              onClick={handleCanvasClick}
-              style={{
-                background: "#252525",
-                margin: "0 auto",
-                cursor: "crosshair",
-              }}
-            >
-              <Layer>
-                <KonvaImage
-                  image={houseImage}
-                  x={imageBounds.x}
-                  y={imageBounds.y}
-                  width={imageBounds.width}
-                  height={imageBounds.height}
-                />
-
-                {completedPolygons.map((region) => {
-                  const isSelected = selectedRegionId === region.id;
-
-                  return (
-                    <Line
-                      key={region.id}
-                      points={region.points}
-                      closed
-                      stroke={isSelected ? "#facc15" : "#38bdf8"}
-                      strokeWidth={isSelected ? 4 : 3}
-                      fill={
-                        isSelected
-                          ? "rgba(250, 204, 21, 0.25)"
-                          : "rgba(56, 189, 248, 0.18)"
-                      }
-                      onClick={(event) => {
-                        event.cancelBubble = true;
-                        setSelectedRegionId(region.id);
-                      }}
-                    />
-                  );
-                })}
-
-                {completedPolygons.map((region) => {
-                  const label = region.type
-                    ? `${region.id} - ${region.type}`
-                    : region.id;
-
-                  const centerX =
-                    region.points
-                      .filter((_, index) => index % 2 === 0)
-                      .reduce((sum, x) => sum + x, 0) /
-                    (region.points.length / 2);
-
-                  const centerY =
-                    region.points
-                      .filter((_, index) => index % 2 !== 0)
-                      .reduce((sum, y) => sum + y, 0) /
-                    (region.points.length / 2);
-
-                  return (
-                    <Text
-                      key={`label-${region.id}`}
-                      x={centerX}
-                      y={centerY}
-                      text={label}
-                      fontSize={16}
-                      fontStyle="bold"
-                      fill="#ffffff"
-                      stroke="#000000"
-                      strokeWidth={0.5}
-                      align="center"
-                      offsetX={label.length * 4}
-                      offsetY={8}
-                      onClick={(event) => {
-                        event.cancelBubble = true;
-                        setSelectedRegionId(region.id);
-                      }}
-                    />
-                  );
-                })}
-
-                {completedPolygons
-                  .filter((region) => region.id === selectedRegionId)
-                  .map((region) =>
-                    region.points.map((_, index) => {
-                      if (index % 2 !== 0) return null;
-
-                      const pointIndex = index;
-
-                      return (
-                        <Circle
-                          key={`${region.id}-point-${pointIndex}`}
-                          x={region.points[pointIndex]}
-                          y={region.points[pointIndex + 1]}
-                          radius={7}
-                          fill="#facc15"
-                          stroke="#ffffff"
-                          strokeWidth={2}
-                          draggable={!isConfirmed}
-                          onMouseDown={(event) => {
-                            event.cancelBubble = true;
-                          }}
-                          onTouchStart={(event) => {
-                            event.cancelBubble = true;
-                          }}
-                          onDragMove={(event) => {
-                            const { x, y } = event.target.position();
-
-                            setCompletedPolygons((previousRegions) =>
-                              previousRegions.map((item) => {
-                                if (item.id !== region.id) return item;
-
-                                const updatedPoints = [...item.points];
-                                updatedPoints[pointIndex] = x;
-                                updatedPoints[pointIndex + 1] = y;
-
-                                return {
-                                  ...item,
-                                  points: updatedPoints,
-                                };
-                              })
-                            );
-                          }}
-                        />
-                      );
-                    })
-                  )}
-
-                {currentPoints.length >= 2 && (
-                  <Line
-                    points={currentPoints}
-                    stroke="#facc15"
-                    strokeWidth={3}
-                    lineCap="round"
-                    lineJoin="round"
-                  />
-                )}
-
-                {currentPoints.map((_, index) => {
-                  if (index % 2 !== 0) return null;
-
-                  return (
-                    <Circle
-                      key={index}
-                      x={currentPoints[index]}
-                      y={currentPoints[index + 1]}
-                      radius={5}
-                      fill="#facc15"
-                      stroke="#ffffff"
-                      strokeWidth={1}
-                    />
-                  );
-                })}
-              </Layer>
-            </Stage>
-          )}
-        </div>
-
-        <div className="region-editor-controls">
-          {selectedRegionId && (
-            <div>
-              <label htmlFor="region-type">Region Type:</label>
-
-              <select
-                id="region-type"
-                value={
-                  completedPolygons.find(
-                    (region) => region.id === selectedRegionId
-                  )?.type || ""
-                }
-                disabled={isConfirmed}
-                onChange={(event) => {
-                  const newType = event.target.value;
-
-                  setCompletedPolygons((previousRegions) =>
-                    previousRegions.map((region) =>
-                      region.id === selectedRegionId
-                        ? { ...region, type: newType }
-                        : region
-                    )
-                  );
-                }}
-              >
-                <option value="">Select region type</option>
-
-                {REGION_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
+              {currentPoints.length > 0 && !isConfirmed && (
+                <span className="region-point-count tabular-nums">
+                  {currentPoints.length / 2} pts placed
+                </span>
+              )}
             </div>
-          )}
 
-          <p>Points placed: {currentPoints.length / 2}</p>
-          <p>Completed regions: {completedPolygons.length}</p>
-
-          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={undoLastPoint}
-              disabled={currentPoints.length === 0 || isConfirmed}
-            >
-              Undo Last Point
-            </button>
-
-            <button
-              type="button"
-              onClick={clearCurrentPolygon}
-              disabled={currentPoints.length === 0 || isConfirmed}
-            >
-              Clear Current Polygon
-            </button>
-
-            <button
-              type="button"
-              onClick={finishPolygon}
-              disabled={currentPoints.length < 6 || isConfirmed}
-            >
-              Finish Polygon
-            </button>
-
-            <button
-              type="button"
-              onClick={deleteSelectedRegion}
-              disabled={!selectedRegionId || isConfirmed}
-            >
-              Delete Selected Region
-            </button>
-
-            {!isConfirmed ? (
+            <div className="region-toolbar__actions">
               <button
                 type="button"
-                onClick={confirmRegions}
-                disabled={completedPolygons.length === 0}
+                className="btn btn-secondary btn-sm"
+                onClick={undoLastPoint}
+                disabled={currentPoints.length === 0 || isConfirmed}
+                title="Undo last point (Ctrl+Z)"
               >
-                Confirm Regions
+                <IconUndo size={13} />
+                <span>Undo</span>
               </button>
-            ) : (
-              <button type="button" onClick={editRegions}>
-                Edit Regions
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={clearCurrentPolygon}
+                disabled={currentPoints.length === 0 || isConfirmed}
+                title="Clear active outline (Esc)"
+              >
+                <IconClose size={13} />
+                <span>Clear</span>
               </button>
+
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  currentPoints.length >= 6 && !isConfirmed
+                    ? "btn-primary"
+                    : "btn-secondary"
+                }`}
+                onClick={finishPolygon}
+                disabled={currentPoints.length < 6 || isConfirmed}
+                title="Finish polygon (Enter)"
+              >
+                <IconCheck size={13} />
+                <span>Finish Polygon</span>
+              </button>
+
+              {!isConfirmed ? (
+                <button
+                  type="button"
+                  className="btn btn-dark btn-sm"
+                  onClick={confirmRegions}
+                  disabled={completedPolygons.length === 0}
+                >
+                  <IconCheckCircle size={13} />
+                  <span>Confirm Regions</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={editRegions}
+                >
+                  <IconEdit size={13} />
+                  <span>Edit Regions</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="region-canvas-viewport" ref={viewportRef}>
+            {!hasImageUrl && (
+              <div className="region-canvas-state">
+                <EmptyState
+                  tone="danger"
+                  icon={<IconAlertCircle size={22} />}
+                  title="No house photograph found"
+                  description="Return to Step 1 and upload an exterior photograph before identifying regions."
+                  action={
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onBack}
+                    >
+                      <IconArrowLeft size={15} />
+                      <span>Go to Upload</span>
+                    </button>
+                  }
+                />
+              </div>
+            )}
+
+            {hasImageUrl && imageLoading && (
+              <div className="region-canvas-state region-canvas-loading">
+                <div className="spinner spinner--lg" aria-hidden="true" />
+                <p>Loading house photograph...</p>
+              </div>
+            )}
+
+            {hasImageUrl && imageError && !imageLoading && (
+              <div className="region-canvas-state">
+                <EmptyState
+                  tone="danger"
+                  icon={<IconAlertTriangle size={22} />}
+                  title="Photograph failed to load"
+                  description={imageError}
+                />
+              </div>
+            )}
+
+            {hasImageUrl && !imageLoading && !imageError && houseImage && (
+              <Stage
+                width={canvasLayout.stageWidth}
+                height={canvasLayout.stageHeight}
+                onClick={handleCanvasClick}
+                className={`region-stage ${isConfirmed ? "is-locked" : "is-drawing"}`}
+              >
+                <Layer>
+                  {/* Subtle backdrop border framing the photograph */}
+                  <Rect
+                    x={canvasLayout.offsetX - 1}
+                    y={canvasLayout.offsetY - 1}
+                    width={canvasLayout.drawWidth + 2}
+                    height={canvasLayout.drawHeight + 2}
+                    stroke="rgba(255,255,255,0.22)"
+                    strokeWidth={1}
+                  />
+
+                  <KonvaImage
+                    image={houseImage}
+                    x={canvasLayout.offsetX}
+                    y={canvasLayout.offsetY}
+                    width={canvasLayout.drawWidth}
+                    height={canvasLayout.drawHeight}
+                  />
+
+                  {/* Completed polygon fills & outlines */}
+                  {completedPolygons.map((region) => {
+                    const isSelected = selectedRegionId === region.id;
+                    const palette = getRegionColor(region.type);
+                    const cPoints = pointsToCanvas(region.points);
+
+                    return (
+                      <Line
+                        key={region.id}
+                        points={cPoints}
+                        closed
+                        stroke={isSelected ? "#f59e0b" : palette.stroke}
+                        strokeWidth={isSelected ? 3 : 2.25}
+                        dash={!region.type ? [6, 4] : undefined}
+                        fill={
+                          isSelected
+                            ? "rgba(245, 158, 11, 0.24)"
+                            : palette.fill
+                        }
+                        hitStrokeWidth={12}
+                        onClick={(event) => {
+                          event.cancelBubble = true;
+                          setSelectedRegionId(region.id);
+                        }}
+                        onTap={(event) => {
+                          event.cancelBubble = true;
+                          setSelectedRegionId(region.id);
+                        }}
+                      />
+                    );
+                  })}
+
+                  {/* Centered pill-backed region labels (clamped inside image bounds) */}
+                  {completedPolygons.map((region) => {
+                    const isSelected = selectedRegionId === region.id;
+                    const palette = getRegionColor(region.type);
+                    const cPoints = pointsToCanvas(region.points);
+                    const bounds = getPolygonBounds(cPoints);
+
+                    const labelText = region.type
+                      ? `${region.id} · ${region.type}`
+                      : `${region.id} · Unlabelled`;
+                    const fontSize = canvasLayout.stageWidth < 520 ? 10 : 12;
+                    const pillWidth = Math.max(
+                      labelText.length * (fontSize * 0.6) + 14,
+                      52
+                    );
+                    const pillHeight = fontSize + 10;
+
+                    const clampedCenterX = clamp(
+                      bounds.centerX,
+                      canvasLayout.offsetX + pillWidth / 2 + 2,
+                      canvasLayout.offsetX +
+                        canvasLayout.drawWidth -
+                        pillWidth / 2 -
+                        2
+                    );
+                    const clampedCenterY = clamp(
+                      bounds.centerY,
+                      canvasLayout.offsetY + pillHeight / 2 + 2,
+                      canvasLayout.offsetY +
+                        canvasLayout.drawHeight -
+                        pillHeight / 2 -
+                        2
+                    );
+
+                    return (
+                      <Group
+                        key={`label-${region.id}`}
+                        x={clampedCenterX - pillWidth / 2}
+                        y={clampedCenterY - pillHeight / 2}
+                        onClick={(event) => {
+                          event.cancelBubble = true;
+                          setSelectedRegionId(region.id);
+                        }}
+                        onTap={(event) => {
+                          event.cancelBubble = true;
+                          setSelectedRegionId(region.id);
+                        }}
+                      >
+                        <Rect
+                          width={pillWidth}
+                          height={pillHeight}
+                          cornerRadius={4}
+                          fill={
+                            isSelected
+                              ? "rgba(17, 24, 32, 0.92)"
+                              : "rgba(17, 24, 32, 0.78)"
+                          }
+                          stroke={isSelected ? "#f59e0b" : palette.stroke}
+                          strokeWidth={1.2}
+                        />
+                        <Text
+                          width={pillWidth}
+                          height={pillHeight}
+                          text={labelText}
+                          fontSize={fontSize}
+                          fontStyle="bold"
+                          fontFamily="Inter, Arial, sans-serif"
+                          fill="#ffffff"
+                          align="center"
+                          verticalAlign="middle"
+                        />
+                      </Group>
+                    );
+                  })}
+
+                  {/* Draggable vertex handles for selected region in Edit Mode (clamped strictly inside image!) */}
+                  {!isConfirmed &&
+                    completedPolygons
+                      .filter((region) => region.id === selectedRegionId)
+                      .map((region) =>
+                        region.points.map((_, index) => {
+                          if (index % 2 !== 0) return null;
+
+                          const canvasPt = toCanvas(
+                            region.points[index],
+                            region.points[index + 1]
+                          );
+
+                          return (
+                            <Circle
+                              key={`${region.id}-pt-${index}`}
+                              x={canvasPt.x}
+                              y={canvasPt.y}
+                              radius={6}
+                              fill="#ffffff"
+                              stroke="#f59e0b"
+                              strokeWidth={2.5}
+                              draggable
+                              dragBoundFunc={handleVertexDragBound}
+                              onMouseDown={(event) => {
+                                event.cancelBubble = true;
+                              }}
+                              onTouchStart={(event) => {
+                                event.cancelBubble = true;
+                              }}
+                              onDragMove={(event) => {
+                                const pos = event.target.position();
+                                const imgPt = toImage(pos.x, pos.y);
+                                const safeX = clamp(imgPt.x, 0, imageWidth);
+                                const safeY = clamp(imgPt.y, 0, imageHeight);
+
+                                setCompletedPolygons((previous) =>
+                                  previous.map((item) => {
+                                    if (item.id !== region.id) return item;
+                                    const updatedPoints = [...item.points];
+                                    updatedPoints[index] = safeX;
+                                    updatedPoints[index + 1] = safeY;
+                                    return { ...item, points: updatedPoints };
+                                  })
+                                );
+                                setSaveSuccess("");
+                              }}
+                            />
+                          );
+                        })
+                      )}
+
+                  {/* Active in-progress polygon outline + dashed closing guide */}
+                  {activeCanvasPoints.length >= 4 && (
+                    <Line
+                      points={activeCanvasPoints}
+                      stroke="#f59e0b"
+                      strokeWidth={2.5}
+                      lineCap="round"
+                      lineJoin="round"
+                    />
+                  )}
+
+                  {activeCanvasPoints.length >= 6 && (
+                    <Line
+                      points={[
+                        activeCanvasPoints[activeCanvasPoints.length - 2],
+                        activeCanvasPoints[activeCanvasPoints.length - 1],
+                        activeCanvasPoints[0],
+                        activeCanvasPoints[1],
+                      ]}
+                      stroke="#f59e0b"
+                      strokeWidth={1.5}
+                      dash={[5, 5]}
+                      opacity={0.85}
+                    />
+                  )}
+
+                  {activeCanvasPoints.map((_, index) => {
+                    if (index % 2 !== 0) return null;
+                    const isFirst = index === 0;
+                    const canSnapClose =
+                      isFirst && activeCanvasPoints.length >= 6;
+
+                    return (
+                      <Circle
+                        key={`active-pt-${index}`}
+                        x={activeCanvasPoints[index]}
+                        y={activeCanvasPoints[index + 1]}
+                        radius={canSnapClose && hoverStartPoint ? 8 : isFirst ? 6 : 4.5}
+                        fill={canSnapClose && hoverStartPoint ? "#0f4c5c" : "#f59e0b"}
+                        stroke="#ffffff"
+                        strokeWidth={2}
+                        onMouseEnter={() => {
+                          if (canSnapClose) setHoverStartPoint(true);
+                        }}
+                        onMouseLeave={() => {
+                          if (canSnapClose) setHoverStartPoint(false);
+                        }}
+                        onClick={(event) => {
+                          if (canSnapClose) {
+                            event.cancelBubble = true;
+                            finishPolygon();
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </Layer>
+              </Stage>
             )}
           </div>
-        </div>
 
-        {isConfirmed && (
-          <p role="status" style={{ color: "green", fontWeight: "bold" }}>
-            Regions confirmed successfully. Select "Edit Regions" if you
-            need to make changes.
-          </p>
-        )}
-
-        <div className="region-instructions">
-          <h3>How to draw a region</h3>
-          <ol>
-            <li>Click around the boundary of a building section.</li>
-            <li>Place at least three points.</li>
-            <li>Click Finish Polygon to complete the outline.</li>
-            <li>Repeat for another building section.</li>
-          </ol>
-        </div>
-      </section>
-
-      {isConfirmed && (
-        <section
-          style={{
-            marginTop: "28px",
-            padding: "24px",
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-          }}
-        >
-          <h2>Step 08 – Building Surface Measurements</h2>
-
-          <p>
-            Enter a known real-world measurement to establish a reference
-            scale. You can then edit the estimated dimensions for each region.
-            All dimensions are in feet.
-          </p>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "16px",
-              marginTop: "20px",
-            }}
-          >
-            <div>
-              <label htmlFor="reference-region">Reference region</label>
-              <select
-                id="reference-region"
-                value={referenceRegionId}
-                onChange={(event) => {
-                  setReferenceRegionId(event.target.value);
-                  setMeasurementSuccess("");
-                  setMeasurementError("");
-                }}
-                style={{ display: "block", width: "100%", padding: "9px" }}
-              >
-                <option value="">Select a region</option>
-                {completedPolygons.map((region) => (
-                  <option key={region.id} value={region.id}>
-                    {region.id} – {region.type || "Unlabelled"}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="reference-width">
-                Known real-world width (ft)
-              </label>
-              <input
-                id="reference-width"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={referenceWidth}
-                onChange={(event) => {
-                  setReferenceWidth(event.target.value);
-                  setMeasurementSuccess("");
-                  setMeasurementError("");
-                }}
-                placeholder="Example: 3"
-                style={{ display: "block", width: "100%", padding: "9px" }}
-              />
-            </div>
+          <div className="region-canvas-hint">
+            <span>
+              {isConfirmed
+                ? "Regions are locked. Click Edit Regions to adjust vertices or add outlines."
+                : "Click on the photograph to place vertices. Click the starting point or press Enter to close (min 3 points). Drag handles to refine boundaries."}
+            </span>
+            {imageWidth > 0 && imageHeight > 0 && (
+              <span className="region-dim-chip tabular-nums">
+                {imageWidth} × {imageHeight} px
+              </span>
+            )}
           </div>
 
-          {scale !== null && (
-            <p style={{ marginTop: "12px" }}>
-              Reference scale:{" "}
-              <strong>{scale.toFixed(4)} ft per canvas pixel</strong>
-            </p>
-          )}
-
-          <p style={{ fontSize: "14px", color: "#666" }}>
-            Example: if a door region is 120 pixels wide and its actual width
-            is 3 ft, the reference scale is 0.025 ft per pixel. This is an
-            approximate reference and may not apply accurately to surfaces at
-            different depths or orientations.
-          </p>
-
-          <button
-            type="button"
-            onClick={handleApplyReferenceScale}
-            style={{ marginTop: "12px" }}
-          >
-            Fill Empty Dimensions Using Reference
-          </button>
-
-          {measurementError && (
-            <p role="alert" style={{ color: "red" }}>
-              {measurementError}
-            </p>
-          )}
-
-          {measurementSuccess && (
-            <p role="status" style={{ color: "green" }}>
-              {measurementSuccess}
-            </p>
-          )}
-
-          <h3 style={{ marginTop: "28px" }}>Region Measurements</h3>
-
-          {completedPolygons.map((region) => {
-            const measurement = getMeasurement(region.id);
-            const area = calculateRegionArea(region, measurement);
-
-            return (
-              <div
-                key={region.id}
-                style={{
-                  padding: "18px",
-                  marginTop: "16px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "10px",
-                  background: "#fafafa",
-                  color: "#222",
-                }}
-              >
-                <h4>
-                  {region.id} – {region.type}
-                </h4>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns:
-                      "repeat(auto-fit, minmax(180px, 1fr))",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <label htmlFor={`${region.id}-width`}>Width (ft)</label>
-                    <input
-                      id={`${region.id}-width`}
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      value={measurement.width}
-                      onChange={(event) =>
-                        updateMeasurement(
-                          region.id,
-                          "width",
-                          event.target.value
-                        )
-                      }
-                      style={{ display: "block", width: "100%", padding: "8px" }}
+          {usedTypes.length > 0 && (
+            <div className="region-legend" aria-label="Region type legend">
+              {usedTypes.map((typeKey) => {
+                const palette = getRegionColor(typeKey);
+                const label =
+                  typeKey === "unlabelled" ? "Unlabelled" : typeKey;
+                return (
+                  <span className="region-legend__item" key={typeKey}>
+                    <span
+                      className="region-legend__dot"
+                      style={{ background: palette.stroke }}
+                      aria-hidden="true"
                     />
-                  </div>
+                    <span>{label}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
-                  <div>
-                    <label htmlFor={`${region.id}-height`}>Height (ft)</label>
-                    <input
-                      id={`${region.id}-height`}
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      value={measurement.height}
-                      onChange={(event) =>
-                        updateMeasurement(
-                          region.id,
-                          "height",
-                          event.target.value
-                        )
-                      }
-                      style={{ display: "block", width: "100%", padding: "8px" }}
-                    />
-                  </div>
+        {/* Right: Contextual Region Inspector + List */}
+        <aside className="region-sidebar">
+          <div className="surface-card region-inspector">
+            <div className="region-panel-head">
+              <h2>Region Inspector</h2>
+              {selectedRegion && (
+                <span className="region-id-chip tabular-nums">
+                  {selectedRegion.id}
+                </span>
+              )}
+            </div>
 
-                  {region.type === "Pillar" && (
-                    <div>
-                      <label htmlFor={`${region.id}-depth`}>
-                        Pillar depth (ft)
-                      </label>
-                      <input
-                        id={`${region.id}-depth`}
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={measurement.depth}
-                        onChange={(event) =>
-                          updateMeasurement(
-                            region.id,
-                            "depth",
-                            event.target.value
-                          )
-                        }
-                        style={{ display: "block", width: "100%", padding: "8px" }}
-                      />
-                    </div>
-                  )}
-
-                  {(region.type === "Balcony" ||
-                    region.type === "Gate Area") && (
-                    <div>
-                      <label htmlFor={`${region.id}-railing`}>
-                        Railing length (ft)
-                      </label>
-                      <input
-                        id={`${region.id}-railing`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={measurement.railingLength}
-                        onChange={(event) =>
-                          updateMeasurement(
-                            region.id,
-                            "railingLength",
-                            event.target.value
-                          )
-                        }
-                        style={{ display: "block", width: "100%", padding: "8px" }}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <p style={{ marginTop: "12px" }}>
-                  Estimated area: <strong>{area.toFixed(2)} sq ft</strong>
-                </p>
-
-                <div style={{ marginTop: "12px" }}>
-                  <label htmlFor={`${region.id}-method`}>
-                    Measurement method
-                  </label>
+            {selectedRegion ? (
+              <div className="region-inspector__body">
+                <div className="form-field">
+                  <label htmlFor="region-type">Region Type</label>
                   <select
-                    id={`${region.id}-method`}
-                    value={measurement.measurementMethod}
-                    onChange={(event) =>
-                      updateMeasurement(
-                        region.id,
-                        "measurementMethod",
-                        event.target.value
-                      )
-                    }
-                    style={{ display: "block", width: "100%", padding: "8px" }}
+                    id="region-type"
+                    className="select-control"
+                    value={selectedRegion.type || ""}
+                    disabled={isConfirmed}
+                    onChange={(event) => {
+                      const newType = event.target.value;
+                      setCompletedPolygons((previous) =>
+                        previous.map((region) =>
+                          region.id === selectedRegion.id
+                            ? { ...region, type: newType }
+                            : region
+                        )
+                      );
+                      setRegionValidationError("");
+                      setSaveSuccess("");
+                    }}
                   >
-                    {MEASUREMENT_METHOD_OPTIONS.map((method) => (
-                      <option key={method} value={method}>
-                        {method}
+                    <option value="">Select region type...</option>
+                    {REGION_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div style={{ marginTop: "12px" }}>
-                  <label htmlFor={`${region.id}-assumption`}>
-                    Assumption / measurement notes
-                  </label>
-                  <textarea
-                    id={`${region.id}-assumption`}
-                    rows={2}
-                    value={measurement.assumption}
-                    onChange={(event) =>
-                      updateMeasurement(
-                        region.id,
-                        "assumption",
-                        event.target.value
-                      )
-                    }
-                    placeholder="Describe the reference or assumption used."
-                    style={{ display: "block", width: "100%", padding: "8px" }}
-                  />
-                </div>
+                <dl className="region-inspector__meta">
+                  <div>
+                    <dt>Vertices</dt>
+                    <dd className="tabular-nums">
+                      {selectedRegion.points.length / 2}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Status</dt>
+                    <dd>
+                      {getMeasurement(selectedRegion.id).isConfirmed
+                        ? "Measured"
+                        : isConfirmed
+                          ? "Needs dims"
+                          : "Editable"}
+                    </dd>
+                  </div>
+                </dl>
 
-                {(region.type === "Balcony" ||
-                  region.type === "Pillar") && (
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginTop: "12px",
-                    }}
+                {!isConfirmed && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm region-delete-btn"
+                    onClick={deleteSelectedRegion}
                   >
-                    <input
-                      type="checkbox"
-                      checked={measurement.isCladding}
-                      onChange={(event) =>
-                        updateMeasurement(
-                          region.id,
-                          "isCladding",
-                          event.target.checked
-                        )
-                      }
-                    />
-                    Include this region in total cladding area
-                  </label>
-                )}
-
-                <p style={{ fontSize: "13px", color: "#555" }}>
-                  Confidence: {measurement.confidence}
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => confirmMeasurement(region.id)}
-                  style={{ marginTop: "10px" }}
-                >
-                  {measurement.isConfirmed
-                    ? "Update Measurement Confirmation"
-                    : "Confirm Measurement"}
-                </button>
-
-                {measurement.isConfirmed && (
-                  <span
-                    style={{
-                      marginLeft: "10px",
-                      color: "green",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    Confirmed
-                  </span>
+                    <IconTrash size={14} />
+                    <span>Delete {selectedRegion.id}</span>
+                  </button>
                 )}
               </div>
-            );
-          })}
-
-          <h3 style={{ marginTop: "28px" }}>Measurement Summary</h3>
-
-          {openingAreaExceedsGross && (
-            <p
-              role="alert"
-              style={{
-                marginTop: "12px",
-                padding: "12px",
-                border: "1px solid #dc2626",
-                borderRadius: "8px",
-                color: "#b91c1c",
-                background: "#fef2f2",
-              }}
-            >
-              Warning: Your total window and door area exceeds your gross wall
-              area. Please review the region widths and heights before
-              continuing. The net paintable wall area will be zero until this
-              is corrected.
-            </p>
-          )}
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-              gap: "12px",
-            }}
-          >
-            {[
-              ["Gross wall area", summary.grossWallArea, "sq ft"],
-              ["Openings deduction", summary.openingArea, "sq ft"],
-              ["Net wall area", summary.netWallArea, "sq ft"],
-              ["Balcony area", summary.balconyArea, "sq ft"],
-              ["Pillar surface area", summary.pillarArea, "sq ft"],
-              ["Railing length", summary.railingLength, "ft"],
-              ["Total cladding area", summary.claddingArea, "sq ft"],
-            ].map(([label, value, unit]) => (
-              <div
-                key={label}
-                style={{
-                  padding: "14px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "8px",
-                }}
-              >
-                <p style={{ fontSize: "13px", color: "#666" }}>{label}</p>
-                <strong>
-                  {value.toFixed(2)} {unit}
-                </strong>
-              </div>
-            ))}
+            ) : (
+              <p className="region-inspector__empty">
+                Select a polygon on the canvas or from the list below to assign
+                a region type or adjust vertices.
+              </p>
+            )}
           </div>
 
-          <p style={{ marginTop: "18px", fontSize: "13px", color: "#666" }}>
-            Wall area is calculated by subtracting the areas of marked window
-            and door regions from the gross wall area. Pillar area uses the
-            four-side rectangular perimeter multiplied by height. This assumes
-            all four pillar faces are exposed. Cladding includes only balcony
-            and pillar regions explicitly selected above. Avoid selecting
-            overlapping regions to prevent double counting.
-          </p>
+          <div className="surface-card region-list-card">
+            <div className="region-panel-head">
+              <h2>Identified Regions</h2>
+              <span className="region-count-badge tabular-nums">
+                {completedPolygons.length}
+              </span>
+            </div>
 
-          <p style={{ fontSize: "13px", color: "#666" }}>
-            These are approximate planning estimates based on the supplied
-            photograph and entered dimensions. They are not certified
-            construction measurements.
-          </p>
+            {regionsLoading ? (
+              <div className="region-list-empty">
+                <div className="spinner" aria-hidden="true" />
+                <span>Loading saved regions...</span>
+              </div>
+            ) : completedPolygons.length === 0 ? (
+              <div className="region-list-empty">
+                <IconPolygon size={20} />
+                <span>
+                  No regions outlined yet. Click on the photograph to draw your
+                  first polygon.
+                </span>
+              </div>
+            ) : (
+              <ul className="region-list">
+                {completedPolygons.map((region) => {
+                  const isSelected = region.id === selectedRegionId;
+                  const palette = getRegionColor(region.type);
+                  const measurement = getMeasurement(region.id);
+                  const area = calculateRegionArea(region, measurement);
+
+                  return (
+                    <li key={region.id}>
+                      <button
+                        type="button"
+                        className={`region-list__item ${
+                          isSelected ? "is-selected" : ""
+                        }`}
+                        onClick={() => setSelectedRegionId(region.id)}
+                      >
+                        <span
+                          className="region-list__swatch"
+                          style={{ background: palette.stroke }}
+                          aria-hidden="true"
+                        />
+                        <span className="region-list__info">
+                          <strong>
+                            {region.id} — {region.type || "Unlabelled"}
+                          </strong>
+                          <small className="tabular-nums">
+                            {area > 0
+                              ? `${formatNumber(area)} sq ft`
+                              : `${region.points.length / 2} vertices`}
+                          </small>
+                        </span>
+                        {measurement.isConfirmed ? (
+                          <span
+                            className="region-list__check"
+                            title="Measurement confirmed"
+                          >
+                            <IconCheckCircle size={15} />
+                          </span>
+                        ) : !region.type ? (
+                          <StatusBadge label="Type" tone="warning" />
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {unlabelledCount > 0 && !isConfirmed && (
+              <div className="region-sidebar-alert">
+                <div className="callout callout--warning">
+                  <IconAlertTriangle size={15} />
+                  <span>
+                    {unlabelledCount} region{unlabelledCount > 1 ? "s" : ""}{" "}
+                    still need a type before confirming.
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </section>
+
+      {regionValidationError && (
+        <div className="callout callout--danger" role="alert">
+          <IconAlertCircle size={16} />
+          <span>{regionValidationError}</span>
+        </div>
+      )}
+
+      {isConfirmed && (
+        <div className="callout callout--success" role="status">
+          <IconCheckCircle size={16} />
+          <span>
+            Regions confirmed. Enter and confirm dimensions for each building
+            surface below before saving and proceeding to Materials.
+          </span>
+        </div>
+      )}
+
+      {/* Building Surface Measurements Section */}
+      {isConfirmed && (
+        <section
+          ref={measurementsSectionRef}
+          className="measurements-section"
+          aria-labelledby="measurements-heading"
+        >
+          <div className="measurements-head">
+            <div>
+              <span className="eyebrow">Surface Dimensions</span>
+              <h2 id="measurements-heading">
+                <IconRuler size={18} />
+                <span>Building Surface Measurements</span>
+              </h2>
+              <p>
+                Calibrate dimensions using a known reference width or enter
+                manual measurements in feet. All regions must be confirmed
+                before saving.
+              </p>
+            </div>
+            <StatusBadge
+              label={`${confirmedMeasurementCount} / ${completedPolygons.length} confirmed`}
+              tone={
+                confirmedMeasurementCount === completedPolygons.length
+                  ? "success"
+                  : "warning"
+              }
+              dot
+            />
+          </div>
+
+          {/* Reference Scale Calibration Bar */}
+          <div className="surface-card surface-card--padded reference-card">
+            <div className="reference-card__head">
+              <h3>Reference Scale Calibration (Optional)</h3>
+              {scale !== null && (
+                <StatusBadge
+                  label={`${scale.toFixed(4)} ft / image px`}
+                  tone="info"
+                />
+              )}
+            </div>
+
+            <div className="reference-grid">
+              <div className="form-field">
+                <label htmlFor="reference-region">Reference Region</label>
+                <select
+                  id="reference-region"
+                  className="select-control"
+                  value={referenceRegionId}
+                  onChange={(event) => {
+                    setReferenceRegionId(event.target.value);
+                    setMeasurementSuccess("");
+                    setMeasurementError("");
+                  }}
+                >
+                  <option value="">Select a region...</option>
+                  {completedPolygons.map((region) => (
+                    <option key={region.id} value={region.id}>
+                      {region.id} — {region.type || "Unlabelled"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="reference-width">
+                  Known Real-World Width (ft)
+                </label>
+                <input
+                  id="reference-width"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  className="input-control tabular-nums"
+                  value={referenceWidth}
+                  onChange={(event) => {
+                    setReferenceWidth(event.target.value);
+                    setMeasurementSuccess("");
+                    setMeasurementError("");
+                  }}
+                  placeholder="e.g. 3.0"
+                />
+              </div>
+
+              <div className="reference-action">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleApplyReferenceScale}
+                  disabled={!scale}
+                >
+                  Fill Empty Dimensions
+                </button>
+              </div>
+            </div>
+
+            <p className="reference-note">
+              Perspective and surface depth affect photo-based scaling. Always
+              review and correct estimated values before confirming.
+            </p>
+          </div>
+
+          {measurementError && (
+            <div className="callout callout--danger" role="alert">
+              <IconAlertCircle size={16} />
+              <span>{measurementError}</span>
+            </div>
+          )}
+
+          {measurementSuccess && (
+            <div className="callout callout--success" role="status">
+              <IconCheckCircle size={16} />
+              <span>{measurementSuccess}</span>
+            </div>
+          )}
+
+          {/* Region Measurement Cards */}
+          <div className="measurement-cards-grid">
+            {completedPolygons.map((region) => {
+              const measurement = getMeasurement(region.id);
+              const area = calculateRegionArea(region, measurement);
+              const palette = getRegionColor(region.type);
+              const isSelected = selectedRegionId === region.id;
+
+              return (
+                <article
+                  key={region.id}
+                  className={`surface-card measurement-card ${
+                    isSelected ? "is-selected" : ""
+                  }`}
+                  onClick={() => setSelectedRegionId(region.id)}
+                >
+                  <div
+                    className="measurement-card__head"
+                    style={{ borderLeftColor: palette.stroke }}
+                  >
+                    <div>
+                      <h3>
+                        {region.id} — {region.type}
+                      </h3>
+                      <span className="measurement-card__confidence">
+                        {measurement.confidence}
+                      </span>
+                    </div>
+                    <StatusBadge
+                      label={measurement.isConfirmed ? "Confirmed" : "Pending"}
+                      tone={measurement.isConfirmed ? "success" : "warning"}
+                      dot
+                    />
+                  </div>
+
+                  <div className="measurement-card__body">
+                    <div className="measurement-inputs">
+                      <div className="form-field">
+                        <label htmlFor={`${region.id}-width`}>Width (ft)</label>
+                        <input
+                          id={`${region.id}-width`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          className="input-control tabular-nums"
+                          value={measurement.width}
+                          onChange={(event) =>
+                            updateMeasurement(
+                              region.id,
+                              "width",
+                              event.target.value
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor={`${region.id}-height`}>
+                          Height (ft)
+                        </label>
+                        <input
+                          id={`${region.id}-height`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          className="input-control tabular-nums"
+                          value={measurement.height}
+                          onChange={(event) =>
+                            updateMeasurement(
+                              region.id,
+                              "height",
+                              event.target.value
+                            )
+                          }
+                        />
+                      </div>
+
+                      {region.type === "Pillar" && (
+                        <div className="form-field">
+                          <label htmlFor={`${region.id}-depth`}>
+                            Pillar Depth (ft)
+                          </label>
+                          <input
+                            id={`${region.id}-depth`}
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            className="input-control tabular-nums"
+                            value={measurement.depth}
+                            onChange={(event) =>
+                              updateMeasurement(
+                                region.id,
+                                "depth",
+                                event.target.value
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+
+                      {(region.type === "Balcony" ||
+                        region.type === "Gate Area") && (
+                        <div className="form-field">
+                          <label htmlFor={`${region.id}-railing`}>
+                            Railing Length (ft)
+                          </label>
+                          <input
+                            id={`${region.id}-railing`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="input-control tabular-nums"
+                            value={measurement.railingLength}
+                            onChange={(event) =>
+                              updateMeasurement(
+                                region.id,
+                                "railingLength",
+                                event.target.value
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="measurement-area-strip">
+                      <span>Estimated Surface Area</span>
+                      <strong className="tabular-nums">
+                        {formatNumber(area)} sq ft
+                      </strong>
+                    </div>
+
+                    <div className="form-field">
+                      <label htmlFor={`${region.id}-method`}>
+                        Measurement Method
+                      </label>
+                      <select
+                        id={`${region.id}-method`}
+                        className="select-control"
+                        value={measurement.measurementMethod}
+                        onChange={(event) =>
+                          updateMeasurement(
+                            region.id,
+                            "measurementMethod",
+                            event.target.value
+                          )
+                        }
+                      >
+                        {MEASUREMENT_METHOD_OPTIONS.map((method) => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label htmlFor={`${region.id}-assumption`}>
+                        Assumption / Measurement Notes
+                      </label>
+                      <textarea
+                        id={`${region.id}-assumption`}
+                        rows={2}
+                        className="textarea-control"
+                        value={measurement.assumption}
+                        onChange={(event) =>
+                          updateMeasurement(
+                            region.id,
+                            "assumption",
+                            event.target.value
+                          )
+                        }
+                        placeholder="Describe the reference or assumption used."
+                      />
+                    </div>
+
+                    {(region.type === "Balcony" ||
+                      region.type === "Pillar") && (
+                      <label className="measurement-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={measurement.isCladding}
+                          onChange={(event) =>
+                            updateMeasurement(
+                              region.id,
+                              "isCladding",
+                              event.target.checked
+                            )
+                          }
+                        />
+                        <span>Include this region in total cladding area</span>
+                      </label>
+                    )}
+
+                    <div className="measurement-card__footer">
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${
+                          measurement.isConfirmed
+                            ? "btn-secondary"
+                            : "btn-dark"
+                        }`}
+                        onClick={() => confirmMeasurement(region.id)}
+                      >
+                        <IconCheck size={14} />
+                        <span>
+                          {measurement.isConfirmed
+                            ? "Re-confirm Measurement"
+                            : "Confirm Measurement"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Measurement Summary */}
+          <div className="measurement-summary-block">
+            <h3>Surface Area Summary</h3>
+
+            {openingAreaExceedsGross && (
+              <div className="callout callout--danger" role="alert">
+                <IconAlertTriangle size={16} />
+                <span>
+                  Total window and door area exceeds gross wall area. Net
+                  paintable wall area will be zero until corrected.
+                </span>
+              </div>
+            )}
+
+            <div className="measurement-summary-grid">
+              <MetricCard
+                label="Gross Wall Area"
+                value={formatNumber(summary.grossWallArea)}
+                unit="sq ft"
+              />
+              <MetricCard
+                label="Openings Deduction"
+                value={formatNumber(summary.openingArea)}
+                unit="sq ft"
+              />
+              <MetricCard
+                label="Net Wall Area"
+                value={formatNumber(summary.netWallArea)}
+                unit="sq ft"
+                tone="accent"
+              />
+              <MetricCard
+                label="Balcony Area"
+                value={formatNumber(summary.balconyArea)}
+                unit="sq ft"
+              />
+              <MetricCard
+                label="Pillar Surface Area"
+                value={formatNumber(summary.pillarArea)}
+                unit="sq ft"
+              />
+              <MetricCard
+                label="Railing Length"
+                value={formatNumber(summary.railingLength)}
+                unit="ft"
+              />
+              <MetricCard
+                label="Total Cladding Area"
+                value={formatNumber(summary.claddingArea)}
+                unit="sq ft"
+              />
+            </div>
+
+            <p className="measurement-disclaimer">
+              Net wall area subtracts marked window and door regions from gross
+              wall area. Pillar surface area uses the four-side perimeter
+              multiplied by height. These are approximate planning estimates,
+              not certified construction measurements.
+            </p>
+          </div>
         </section>
       )}
 
       {saveError && (
-        <p role="alert" style={{ color: "red" }}>
-          {saveError}
-        </p>
+        <div className="callout callout--danger" role="alert">
+          <IconAlertCircle size={16} />
+          <span>{saveError}</span>
+        </div>
       )}
 
-      <button
-        onClick={handleContinue}
-        disabled={!isConfirmed || isSaving}
-      >
-        {isSaving ? "Saving Measurements..." : "Continue →"}
-      </button>
+      {saveSuccess && (
+        <div className="callout callout--success" role="status">
+          <IconCheckCircle size={16} />
+          <span>{saveSuccess}</span>
+        </div>
+      )}
+
+      <footer className="region-footer">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onBack}
+        >
+          <IconArrowLeft size={15} />
+          <span>Back to Upload</span>
+        </button>
+
+        <div className="region-footer__actions">
+          {isConfirmed && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-lg"
+              onClick={() => saveRegionsToBackend({ advanceAfterSave: false })}
+              disabled={isSaving || !hasUnsavedChanges}
+            >
+              <span>{isSaving ? "Saving..." : "Save Changes"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-primary btn-lg"
+            onClick={() => saveRegionsToBackend({ advanceAfterSave: true })}
+            disabled={!isConfirmed || isSaving}
+          >
+            <span>
+              {isSaving
+                ? "Saving Measurements..."
+                : "Save & Continue to Materials"}
+            </span>
+            <IconArrowRight size={16} />
+          </button>
+        </div>
+      </footer>
     </main>
   );
 }

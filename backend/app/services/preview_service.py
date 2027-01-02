@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.project import Project, Region
 from app.models.design import DesignVersion, MaterialAssignment
+from app.models.estimate import Estimate
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -351,7 +352,16 @@ def generate_design_preview(
     )
 
     project.redesigned_image_url = generated_image_url
-    project.status = "Preview Generated"
+
+    has_saved_estimate = (
+        db.query(Estimate.estimate_id)
+        .filter(Estimate.project_id == project_id)
+        .first()
+        is not None
+    )
+
+    if project.status != "Estimated" and not has_saved_estimate:
+        project.status = "Preview Generated"
 
     try:
         db.commit()
